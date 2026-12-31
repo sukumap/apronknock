@@ -32,8 +32,8 @@ function expire(db: Db, b: Row): Row {
 }
 
 const dishRows = (db: Db, id: number): BookingDish[] =>
-  db.all('SELECT * FROM booking_dishes WHERE booking_id=? ORDER BY id', id)
-    .map(d => ({ id: d.id, name: d.name, servings: d.servings, by: d.by_role, agreed: !!d.agreed }))
+  db.all('SELECT b.*, d.photo FROM booking_dishes b LEFT JOIN dishes d ON d.id=b.dish_id WHERE b.booking_id=? ORDER BY b.id', id)
+    .map(d => ({ id: d.id, name: d.name, photo: d.photo, servings: d.servings, by: d.by_role, agreed: !!d.agreed }))
 const itemRows = (db: Db, id: number): Item[] =>
   db.all('SELECT * FROM items WHERE booking_id=? ORDER BY kind, id', id)
     .map(i => ({ id: i.id, kind: i.kind, name: i.name, qty: i.qty, owner: i.owner, locked: !!i.locked, state: i.state }))

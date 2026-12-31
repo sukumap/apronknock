@@ -25,6 +25,8 @@ Open http://localhost:3000. Every sample account uses the password `try-the-app-
 
 To follow one visit from both sides, sign in as Sam in one window and as Rosa in a private window. To start again, stop the server and delete the `data` folder.
 
+If you made your sample accounts before the dishes had photos, run `npm run seed` again. It adds the photos and leaves your accounts and visits alone.
+
 ### On your phone
 
 1. Install the Expo Go app, and put the phone on the same Wi-Fi as your computer.
@@ -45,6 +47,12 @@ If anything changes after someone has agreed, both have to agree again.
 A cook stays hidden from clients until the profile, food certificate, interview, consent and background check are all done. The check has to be repeated every year.
 
 Most of the rules (visit length, start times, days ahead, who brings which utensil, the checklists) are at the top of [`shared/index.ts`](shared/index.ts).
+
+## Food photos
+
+Cooks add a photo of each dish on their Profile page. The app makes it smaller first, and the server removes hidden details such as where it was taken. The photos are kept in the database.
+
+The photos on the home page and for the sample cooks are in `app/assets/dishes`. They come from Wikimedia Commons under licences that allow business use. Some of those licences ask for credit, so keep the Photo credits page (the list is in [`shared/credits.ts`](shared/credits.ts)) for as long as you use the photos.
 
 ## Before real people use it
 

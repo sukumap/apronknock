@@ -11,6 +11,7 @@ function findServer() {
   return `http://${host ?? 'localhost'}:3000`
 }
 const SERVER = findServer()
+export const photoUrl = (id: string) => `${SERVER}/api/photos/${id}`
 
 export class ApiError extends Error {
   status: number

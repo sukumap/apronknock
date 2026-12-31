@@ -12,6 +12,7 @@ import type { NewRequest } from './bookings.ts'
 import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { Oops, must } from './errors.ts'
+import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 
 const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
 const int = (min: number, max: number) => ({ type: 'integer', minimum: min, maximum: max })
@@ -134,10 +135,10 @@ export async function buildApp(db: Db, o: Options = {}) {
     name: str(80, 2), city: str(80, 2), state: oneOf(Object.keys(STATES)), zone: oneOf(Object.keys(ZONES)), cuisine: str(60), bio: str(600),
     rateCents: int(0, 50_000), years: int(0, 80), travel: str(200),
     dishes: list_({ type: 'object', additionalProperties: false, required: ['name', 'ingredients', 'utensils'],
-      properties: { id: { type: 'integer' }, name: str(80, 1), ingredients: list_(str(80, 1), 40), utensils: list_(str(80, 1), 20) } }, 40),
+      properties: { id: { type: 'integer' }, name: str(80, 1), photo: { type: ['string', 'null'], maxLength: 40 }, ingredients: list_(str(80, 1), 40), utensils: list_(str(80, 1), 20) } }, 40),
   }), async q => {
     const u = user(q, 'cook')
-    const b = q.body as { name: string; city: string; state: string; zone: string; cuisine: string; bio: string; rateCents: number; years: number; travel: string; dishes: { id?: number; name: string; ingredients: string[]; utensils: string[] }[] }
+    const b = q.body as { name: string; city: string; state: string; zone: string; cuisine: string; bio: string; rateCents: number; years: number; travel: string; dishes: { id?: number; name: string; photo?: string | null; ingredients: string[]; utensils: string[] }[] }
     db.tx(() => {
       db.run('UPDATE users SET name=? WHERE id=?', b.name.trim(), u.id)
       db.run('UPDATE cooks SET city=?, state=?, zone=?, cuisine=?, bio=?, rate_cents=?, years=?, travel=? WHERE user_id=?', b.city.trim(), b.state, b.zone, b.cuisine.trim(), b.bio.trim(), b.rateCents, b.years, b.travel.trim(), u.id)
@@ -145,12 +146,22 @@ export async function buildApp(db: Db, o: Options = {}) {
       const kept = b.dishes.map(d => d.id).filter(x => x !== undefined)
       for (const id of mine) if (!kept.includes(id)) db.run('DELETE FROM dishes WHERE id=?', id)
       for (const d of b.dishes) {
-        const v = [d.name.trim(), JSON.stringify(d.ingredients), JSON.stringify(d.utensils)] as const
-        if (d.id !== undefined && mine.includes(d.id)) db.run('UPDATE dishes SET name=?, ingredients=?, utensils=? WHERE id=?', ...v, d.id)
-        else db.run('INSERT INTO dishes(name,ingredients,utensils,cook_id) VALUES(?,?,?,?)', ...v, u.id)
+        must(!d.photo || db.get('SELECT 1 FROM photos WHERE id=? AND cook_id=?', d.photo, u.id), 'Add that photo again.')
+        const v = [d.name.trim(), d.photo ?? null, JSON.stringify(d.ingredients), JSON.stringify(d.utensils)] as const
+        if (d.id !== undefined && mine.includes(d.id)) db.run('UPDATE dishes SET name=?, photo=?, ingredients=?, utensils=? WHERE id=?', ...v, d.id)
+        else db.run('INSERT INTO dishes(name,photo,ingredients,utensils,cook_id) VALUES(?,?,?,?,?)', ...v, u.id)
       }
+      dropUnused(db, u.id)
     })
     return me(userFor(db, tokenOf(q))!)
+  })
+  app.post('/api/me/cook/photo', { bodyLimit: MAX_PHOTO_BYTES * 1.4, ...body({ data: { type: 'string', maxLength: Math.ceil(MAX_PHOTO_BYTES * 1.35) } }) }, async q =>
+    ({ id: savePhoto(db, user(q, 'cook').id, Buffer.from((q.body as { data: string }).data, 'base64')) }))
+  // A photo never changes once it has an id, so browsers can keep it.
+  app.get('/api/photos/:id', { config: { rateLimit: false } }, async (q, r) => {
+    const data = readPhoto(db, (q.params as { id: string }).id)
+    must(data, 'We couldn’t find that photo.', 404)
+    return r.header('Cache-Control', 'public, max-age=31536000, immutable').type('image/jpeg').send(Buffer.from(data))
   })
   const hours = (id: number) => {
     const zone = db.get('SELECT zone FROM cooks WHERE user_id=?', id)!.zone

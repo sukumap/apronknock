@@ -1,9 +1,9 @@
 import { bookableDates, dollars, shortDate, shortSlot } from '@cook/shared'
-import type { CookCard } from '@cook/shared'
+import type { CookCard, Dish } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
-import { FoodBox } from '../../components/FoodBox'
+import { DishPhoto } from '../../components/DishPhoto'
 import { Page } from '../../components/Page'
 import { StateField, isState } from '../../components/StateField'
 import { Button, Card, Field, Panel, Row, T, Waiting } from '../../components/ui'
@@ -37,7 +37,7 @@ export default function Cooks() {
         <View role="list" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
           {data.map(k => (
             <Card key={k.id} style={{ width: wide ? '48%' : '100%', flexGrow: 1, maxWidth: wide ? '49%' : '100%', padding: 0, overflow: 'hidden', gap: 0 }}>
-              <View style={{ flexDirection: 'row', gap: 10, padding: 16, backgroundColor: c.saffron }}>{k.dishes.slice(0, 3).map(d => <View key={d.id} style={{ flex: 1, maxWidth: '32%' }}><FoodBox name={d.name} /></View>)}</View>
+              <Pictures dishes={k.dishes} />
               <View style={{ padding: 16, gap: 8, flex: 1 }}>
                 <Row style={{ justifyContent: 'space-between' }}><T size="heading">{k.name}</T><T bold>{dollars(k.rateCents)} an hour</T></Row>
                 <T>{k.cuisine} cooking, {k.city}, {k.state}</T>
@@ -51,4 +51,11 @@ export default function Cooks() {
       ) : <Panel><T>No cook matches that yet. Try fewer words, another day, or a nearby state.</T></Panel>}
     </Page>
   )
+}
+
+/** Up to three photos side by side. Dishes without a photo wait until the cook adds one. */
+function Pictures({ dishes }: { dishes: Dish[] }) {
+  const shown = dishes.filter(d => d.photo).slice(0, 3), c = useTheme()
+  if (!shown.length) return <View style={{ padding: 16, backgroundColor: c.field }}><T soft>No photos yet</T></View>
+  return <View style={{ flexDirection: 'row', gap: 3 }}>{shown.map(d => <View key={d.id} style={{ flex: 1 }}><DishPhoto square photo={d.photo} name={d.name} /></View>)}</View>
 }

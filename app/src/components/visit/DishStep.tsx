@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import { api } from '../../lib/api'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
-import { FoodBox } from '../FoodBox'
+import { DishPhoto } from '../DishPhoto'
 import { Button, Field, Panel, Row, Stack, T } from '../ui'
 import type { StepProps } from './types'
 
@@ -19,7 +19,7 @@ export function DishStep({ b, act, busy }: StepProps) {
       {b.status === 'booked' ? <T soft>Changing a dish means you both agree and book again.</T> : null}
       <View>{b.dishes.map(d => (
         <View key={d.id} style={{ flexDirection: 'row', gap: 14, paddingVertical: 14, borderBottomWidth: 1.5, borderColor: c.line }}>
-          <FoodBox name={d.name} size={76} />
+          <DishPhoto photo={d.photo} name={d.name} size={92} />
           <Stack gap={7} style={{ flex: 1 }}>
             <T bold>{d.name}</T>
             <Row>

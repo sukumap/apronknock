@@ -13,7 +13,7 @@ export function publicName(name: string) {
 
 export const dishesOf = (db: Db, cookId: number): Dish[] =>
   db.all('SELECT * FROM dishes WHERE cook_id=? ORDER BY id', cookId)
-    .map(d => ({ id: d.id, name: d.name, ingredients: JSON.parse(d.ingredients), utensils: JSON.parse(d.utensils) }))
+    .map(d => ({ id: d.id, name: d.name, photo: d.photo, ingredients: JSON.parse(d.ingredients), utensils: JSON.parse(d.utensils) }))
 
 export function screeningOf(c: Row, dishCount: number): Screening {
   const today = slotDate(localNow(c.zone))

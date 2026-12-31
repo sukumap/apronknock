@@ -1,3 +1,4 @@
+export { PHOTO_CREDITS } from './credits.ts'
 /** Rules and types used by the server, the website and the phone apps. */
 
 /** The name people see. The phone apps also read it from app/app.json. */
@@ -110,7 +111,8 @@ export const dollars = (cents: number) => `$${cents % 100 ? (cents / 100).toFixe
 
 /* ---------- what the API returns ---------- */
 
-export interface Dish { id: number; name: string; ingredients: string[]; utensils: string[] }
+/** `photo` is the id of a picture served at /api/photos/:id. */
+export interface Dish { id: number; name: string; photo: string | null; ingredients: string[]; utensils: string[] }
 
 export interface CookCard {
   id: number; name: string; city: string; state: string; cuisine: string; bio: string
@@ -140,7 +142,7 @@ export interface Me { id: number; role: AnyRole; name: string; email: string; cl
 
 export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
-export interface BookingDish { id: number; name: string; servings: number; by: Role; agreed: boolean }
+export interface BookingDish { id: number; name: string; photo: string | null; servings: number; by: Role; agreed: boolean }
 export type ItemState = '' | 'have' | 'swapped' | 'missing'
 export interface Item { id: number; kind: 'ingredient' | 'utensil'; name: string; qty: string; owner: Role; locked: boolean; state: ItemState }
 export interface Message { id: number; by: Role | null; body: string; at: string }

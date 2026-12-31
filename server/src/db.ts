@@ -58,11 +58,18 @@ CREATE TABLE reports(
   body TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved INTEGER NOT NULL DEFAULT 0) STRICT;
 `
 
+const PHOTOS = `
+CREATE TABLE photos(
+  id TEXT PRIMARY KEY, cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, data BLOB NOT NULL) STRICT;
+CREATE INDEX photos_cook ON photos(cook_id);
+ALTER TABLE dishes ADD COLUMN photo TEXT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA]
+const MIGRATIONS = [SCHEMA, PHOTOS]
 
 export type Row = Record<string, any>
-export type Value = string | number | null
+export type Value = string | number | null | Uint8Array
 
 export class Db {
   raw: DatabaseSync

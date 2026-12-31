@@ -3,7 +3,7 @@ import type { Booking, CookPage } from '@cook/shared'
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
-import { FoodBox } from '../../components/FoodBox'
+import { DishPhoto } from '../../components/DishPhoto'
 import { Page } from '../../components/Page'
 import { NoSlot, SlotButton, SlotGrid } from '../../components/SlotGrid'
 import { Button, Choices, Field, Panel, Problem, Row, Stack, T, Tick, Waiting } from '../../components/ui'
@@ -41,7 +41,7 @@ export default function Cook() {
             <T>Current food safety certificate</T>
           </Panel>
           <T size="heading">Usual dishes</T>
-          <Stack gap={12}>{k.dishes.map(d => <View key={d.id} style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}><FoodBox name={d.name} size={84} /><View style={{ flex: 1 }}><T bold>{d.name}</T><T soft size="small">{d.ingredients.join(', ')}</T></View></View>)}</Stack>
+          <Stack gap={12}>{k.dishes.map(d => <View key={d.id} style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}><DishPhoto photo={d.photo} name={d.name} size={wide ? 150 : 112} /><View style={{ flex: 1 }}><T bold>{d.name}</T><T soft size="small">{d.ingredients.join(', ')}</T></View></View>)}</Stack>
         </Stack>
         <Stack gap={18} style={wide ? { flex: 1 } : undefined}>
           <Stack gap={8}>

@@ -13,6 +13,7 @@
     "plugins": [
       ["expo-router", { "root": "./src/app" }],
       "expo-secure-store",
+      ["expo-image-picker", { "photosPermission": "Choose photos of the dishes you cook.", "cameraPermission": false, "microphonePermission": false }],
       "expo-font",
       ["expo-splash-screen", { "image": "./assets/icon-foreground.png", "backgroundColor": "#ffc531", "imageWidth": 220 }]
     ]

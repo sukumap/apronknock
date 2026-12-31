@@ -4,7 +4,8 @@ import { CHECKLIST, addDays, localNow, slotDate, weekday, bookableDates, hourRan
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
-import { DEMO_PASSWORD, seed } from '../src/seed.ts'
+import { cleanJpeg } from '../src/photos.ts'
+import { DEMO_PASSWORD, samplePhotos, seed } from '../src/seed.ts'
 
 let db: Db, app: Awaited<ReturnType<typeof buildApp>>
 const tokens: Record<string, string> = {}
@@ -129,13 +130,13 @@ test('the allergy question has to be answered', async () => {
 
 test('removing a dish removes only its own ingredients', async () => {
   let b = await planned()
-  const [pie, , ench] = (await rosa()).dishes
-  b = await act('sam', b, 'addDish', { dishId: pie.id })
+  const [tacos, , ench] = (await rosa()).dishes
+  b = await act('sam', b, 'addDish', { dishId: tacos.id })
   b = await act('sam', b, 'addDish', { dishId: ench.id })
   b = await act('rosa', b, 'addItem', { kind: 'ingredient', name: 'Bay leaves', qty: '2' })
   b = await act('sam', b, 'dropDish', { id: b.dishes[0]!.id })
   const names = b.items.filter(i => i.kind === 'ingredient').map(i => i.name)
-  assert.deepEqual(names.sort(), ['Bay leaves', 'Canned tomatoes', 'Cheddar', 'Tortillas', 'Zucchini'])
+  assert.deepEqual(names.sort(), ['Bay leaves', 'Canned tomatoes', 'Cheddar', 'Chicken thighs', 'Tortillas'])
 })
 
 test('a cook can suggest another time', async () => {
@@ -219,6 +220,36 @@ test('open hours: one-off changes win over the usual week', async () => {
   await fails(400, 'rosa', 'PUT', '/me/cook/slot', { slot: '2020-01-01T09', open: true })
 })
 
+/** The smallest thing with the shape of a JPEG: start, optional extra parts, then picture data. */
+const jpeg = (...parts: [kind: number, text: string][]) => Buffer.concat([Buffer.from([0xff, 0xd8]),
+  ...parts.map(([k, t]) => Buffer.concat([Buffer.from([0xff, k, 0, t.length + 2]), Buffer.from(t)])), Buffer.from([0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9])])
+
+test('hidden details such as the location are removed from photos', () => {
+  const out = Buffer.from(cleanJpeg(jpeg([0xe0, 'JFIF'], [0xe1, 'Exif GPS 42.6'], [0xe2, 'ICC'], [0xfe, 'comment'], [0xdb, 'table']))!)
+  assert.deepEqual(out, jpeg([0xe0, 'JFIF'], [0xe2, 'ICC'], [0xdb, 'table']))
+  for (const bad of ['', 'GIF89a', '<svg onload=x>']) assert.equal(cleanJpeg(Buffer.from(bad)), null)
+  assert.equal(cleanJpeg(jpeg([0xe1, 'x']).subarray(0, 6)), null)
+})
+
+test('cooks add, replace and remove dish photos', async () => {
+  const me = await ok('rosa', 'GET', '/me'), { screening: _s, ...cook } = me.cook
+  const save = (dishes: object[]) => ({ ...cook, name: 'Rosa Marín', dishes })
+  const add = async () => (await ok('rosa', 'POST', '/me/cook/photo', { data: jpeg([0xdb, 'table']).toString('base64') })).id as string
+  const get = async (id: string) => (await app.inject(`/api/photos/${id}`))
+  const first = await add(), dish = { ...cook.dishes[0], photo: first }
+  await ok('rosa', 'PUT', '/me/cook', save([dish]))
+  const r = await get(first)
+  assert.deepEqual([r.statusCode, r.headers['content-type']], [200, 'image/jpeg'])
+  assert.equal((await rosa()).dishes[0].photo, first)
+  await fails(400, 'imani', 'PUT', '/me/cook', save([{ name: 'Stolen', photo: first, ingredients: [], utensils: [] }]))
+  const second = await add()
+  await ok('rosa', 'PUT', '/me/cook', save([{ ...dish, photo: second }]))
+  assert.equal((await get(first)).statusCode, 404)
+  assert.equal((await get(second)).statusCode, 200)
+  await fails(403, 'sam', 'POST', '/me/cook/photo', { data: '' })
+  await fails(400, 'rosa', 'POST', '/me/cook/photo', { data: Buffer.from('not a photo').toString('base64') })
+})
+
 test('search', async () => {
   const names = async (q: string) => (await ok(null, 'GET', `/cooks?${q}`)).map((c: any) => c.name)
   assert.deepEqual(await names('q=rice%20mexican'), ['Rosa M.'])
@@ -249,4 +280,12 @@ test('sign-in attempts are limited', async () => {
   for (let i = 0; i < 12; i++) codes.push((await limited.inject({ method: 'POST', url: '/api/login', payload: { email: 'a@b.co', password: 'x' } })).statusCode)
   assert.equal(codes[0], 401)
   assert.equal(codes.at(-1), 429)
+})
+
+test('sample dishes get photos once, also when the accounts came first', async () => {
+  assert.ok((await ok(null, 'GET', '/cooks')).every((c: any) => c.dishes.every((d: any) => d.photo)))
+  assert.equal(samplePhotos(db), 0)
+  db.run("UPDATE dishes SET photo=NULL, name='Vegetable enchiladas' WHERE name='Chicken enchiladas'")
+  assert.equal(samplePhotos(db), 1)
+  assert.equal((await rosa()).dishes[2].name, 'Chicken enchiladas')
 })
