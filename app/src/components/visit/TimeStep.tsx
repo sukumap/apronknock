@@ -3,13 +3,14 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T } from '../ui'
+import { Move } from './Move'
 import { avoiding } from './types'
 import type { StepProps } from './types'
 
 export function TimeStep({ b, act, busy }: StepProps) {
   const c = useTheme(), cook = b.role === 'cook', [other, setOther] = useState<string | null>(null)
-  const facts = <Panel><Fact name="Cooking for">{`${b.people} ${b.people === 1 ? 'person' : 'people'}`}</Fact><Fact name="Avoid">{avoiding(b)}</Fact><Fact name="Where">{`${b.city}, ${b.state}`}</Fact></Panel>
-  if (b.slot) return <Stack><T size="heading">{longSlot(b.slot)}</T><T>You both agreed this time. To change it, cancel this visit and send a new request.</T>{facts}</Stack>
+  const facts = <Panel><Fact name="Cooking for">{`${b.people} ${b.people === 1 ? 'person' : 'people'}`}</Fact><Fact name="Avoid">{avoiding(b)}</Fact>{b.dishes.length ? <Fact name="Dishes">{b.dishes.map(d => d.name).join(', ')}</Fact> : null}<Fact name="Where">{`${b.city}, ${b.state}`}</Fact></Panel>
+  if (b.slot) return <Stack><T size="heading">{longSlot(b.slot)}</T><T>You both agreed this time.</T><Move {...{ b, act, busy }} />{facts}</Stack>
   if (b.status === 'countered') return (
     <Stack>
       <T size="heading">{cook ? 'You suggested another time' : `${b.with} suggests another time`}</T>

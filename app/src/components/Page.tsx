@@ -11,7 +11,7 @@ import { AUBERGINE, useTheme, useWide } from '../lib/theme'
 import { T, Waiting } from './ui'
 
 const LINKS: Record<AnyRole | 'guest', { href: Href; label: string }[]> = {
-  guest: [{ href: '/cooks', label: 'Find a cook' }, { href: '/login', label: 'Sign in' }, { href: '/signup', label: 'Join' }],
+  guest: [{ href: '/cooks', label: 'Find a cook' }, { href: '/how-it-works', label: 'How it works' }, { href: '/login', label: 'Sign in' }, { href: '/signup', label: 'Join' }],
   client: [{ href: '/cooks', label: 'Find a cook' }, { href: '/visits', label: 'Visits' }, { href: '/account', label: 'Account' }],
   cook: [{ href: '/visits', label: 'Visits' }, { href: '/hours', label: 'Hours' }, { href: '/profile', label: 'Profile' }, { href: '/approval', label: 'Approval' }, { href: '/account', label: 'Account' }],
   admin: [{ href: '/admin', label: 'Team' }, { href: '/account', label: 'Account' }],
@@ -35,9 +35,15 @@ function Nav({ bottom }: { bottom?: boolean }) {
   )
 }
 
-interface Props { title: string; children: ReactNode; full?: ReactNode; foot?: ReactNode; narrow?: boolean; role?: AnyRole | AnyRole[] }
+const FOOT: { href: Href; label: string }[] = [{ href: '/how-it-works', label: 'How it works' }, { href: '/faq', label: 'Questions and answers' }, { href: '/cook-with-us', label: 'Cook with us' }, { href: '/contact', label: 'Contact' }, { href: '/privacy', label: 'Privacy' }, { href: '/terms', label: 'Terms' }, { href: '/credits', label: 'Photo credits' }]
+const Footer = () => {
+  const c = useTheme()
+  return <View role="contentinfo" style={{ borderTopWidth: 1.5, borderColor: c.line, marginTop: 26, paddingTop: 8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 24 }}>{FOOT.map(l => <Link key={l.label} href={l.href} asChild><Pressable role="link" style={{ minHeight: 44, justifyContent: 'center' }}><T soft size="small" style={{ textDecorationLine: 'underline' }}>{l.label}</T></Pressable></Link>)}</View>
+}
+
+interface Props { title: string; children: ReactNode; full?: ReactNode; foot?: ReactNode; narrow?: boolean; /** Leaves out the links at the end. */ bare?: boolean; role?: AnyRole | AnyRole[] }
 /** Every screen: the bar at the top, the links, and the content. `role` limits who can open it. */
-export function Page({ title, children, full, foot, narrow, role }: Props) {
+export function Page({ title, children, full, foot, narrow, bare, role }: Props) {
   const c = useTheme(), wide = useWide(), edge = useSafeAreaInsets(), { me, ready } = useSession()
   const roles = role ? [role].flat() : null
   if (roles && ready && !me) return <Redirect href="/login" />
@@ -54,7 +60,7 @@ export function Page({ title, children, full, foot, narrow, role }: Props) {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView role="main" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           {full}
-          <View style={[s.content, narrow && { maxWidth: 560 }]}>{roles && !me ? <Waiting error="" retry={() => {}} /> : children}</View>
+          <View style={[s.content, narrow && { maxWidth: 560 }]}>{roles && !me ? <Waiting error="" retry={() => {}} /> : children}{bare ? null : <Footer />}</View>
         </ScrollView>
         {foot}
       </KeyboardAvoidingView>

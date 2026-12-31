@@ -1,13 +1,16 @@
 import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot } from '@cook/shared'
-import type { CheckStage, Item, Step } from '@cook/shared'
+import type { CheckStage, Item, PayStatus, Step } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { View } from 'react-native'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
+import { ReviewForm } from './ReviewForm'
 import { avoiding } from './types'
 import type { StepProps } from './types'
 
+const by = (m: string) => (m ? ` with ${m}` : '')
+const PAY: Record<PayStatus, (method: string) => string> = { saved: m => `Charged after the visit${by(m)}`, due: () => 'Being charged', paid: m => `Paid${by(m)}`, failed: () => 'Didn’t go through' }
 const STAGES: Record<CheckStage, string> = { before: 'Before the visit', arrival: 'When you arrive', finish: 'Before you leave' }
 
 export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): void }) {
@@ -20,6 +23,9 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
   return (
     <Stack gap={18}>
       <T size="heading">{b.status === 'completed' ? 'This visit is finished' : going ? 'The visit is booked' : 'Check everything once more'}</T>
+      {!cook && b.payment?.status === 'failed' ? <Panel><T bold bad>Your payment didn’t go through</T><Row><Button kind="main" label="Pay another way" onPress={() => go.push({ pathname: '/pay/[id]', params: { id: b.id } })} /></Row></Panel> : null}
+      {b.status === 'completed' ? <ReviewForm key={b.review ? 'done' : 'new'} {...{ b, act, busy }} /> : null}
+      {b.status === 'completed' && !cook ? <Row><Button label={`Book ${b.cookName} again`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: b.cookId, again: b.id } })} /></Row> : null}
       <Panel>
         <Fact name="When">{b.slot ? longSlot(b.slot) : 'Not agreed yet'}</Fact>
         <Fact name="Where">{b.street ?? (cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>
@@ -27,13 +33,14 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
         <Fact name="Dishes"><Stack gap={2}>{b.dishes.length ? b.dishes.map(d => <T bold key={d.id}>{d.name}, {d.servings} servings</T>) : <T bold>None yet</T>}</Stack></Fact>
         <Fact name="Avoid">{avoiding(b)}</Fact>
         {b.slot ? <Fact name="Eat by">{longDate(eatBy(b.slot))}</Fact> : null}
-        <Fact name={cook ? 'You earn' : 'Price'}>{`${dollars(b.rateCents * b.hours)} for ${b.hours} hours${cookShops ? ', plus the grocery receipt' : ''}`}</Fact>
-        {cook ? null : <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T>}
+        <Fact name={cook ? 'You earn' : 'Price'}>{`${dollars(cook ? b.rateCents * b.hours : b.totalCents)} for ${b.hours} hours${cookShops ? ', plus the grocery receipt' : ''}`}</Fact>
+        {b.payMode === 'off' ? <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T> : b.payment ? <Fact name="Payment">{PAY[b.payment.status](b.payment.method)}</Fact> : null}
       </Panel>
       {b.status === 'planning' ? (cook ? <T soft>{agreed ? `Waiting for ${b.with} to book.` : 'The client books once you both agree to the list.'}</T>
         : !agreed ? <Stack gap={8}><T>You can book once you both agree to the list of who brings what.</T><Row><Button label="Open the list" onPress={() => open('supplies')} /></Row></Stack>
         : noAddress ? <Stack gap={8}><T>Add your street address so {b.with} can find you. Only a cook with a booked visit sees it.</T><Row><Button kind="main" label="Add my address" onPress={() => go.push('/account')} /></Row></Stack>
-        : <Row><Button kind="main" busy={busy} label="Book this visit" onPress={() => act('book', { terms: b.terms })} /></Row>) : null}
+        : <Row><Button kind="main" busy={busy} label={b.payMode === 'off' ? 'Book this visit' : 'Choose how to pay'} onPress={() => { if (b.payMode === 'off') void act('book', { terms: b.terms }); else go.push({ pathname: '/pay/[id]', params: { id: b.id } }) }} /></Row>) : null}
+      {b.items.some(i => i.owner === b.role && i.kind === 'ingredient') && b.status !== 'completed' ? <Row><Button label="Shopping list to print or send" onPress={() => go.push({ pathname: '/shopping/[id]', params: { id: b.id } })} /></Row> : null}
       <Items title={cook ? 'You bring' : 'You have ready'} items={mine} {...{ b, act, busy }} tick={going} />
       <Items title={cook ? `${b.with} has ready` : `${b.with} brings`} items={theirs} {...{ b, act, busy }} />
       {going ? (['before', 'arrival', 'finish'] as const).map(stage => {

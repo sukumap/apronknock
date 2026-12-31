@@ -4,14 +4,17 @@ import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
 import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
-import { ALLERGENS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
-import type { AnyRole, Me, Role } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, MAX_PICKS, MAX_REPLIES, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
 import { act, cancelAll, list, request, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
 import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
+import { sendWaiting } from './email.ts'
+import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
+import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 
 const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
@@ -35,6 +38,10 @@ export interface Options {
   /** Set when a proxy in front adds X-Forwarded-For, so rate limits see the visitor and not the proxy. */
   trustProxy?: boolean
   limitSignIns?: number
+  /** False turns payment off, and clients and cooks agree how to pay themselves. Practice mode moves no money. */
+  practicePayments?: boolean
+  /** Leave out to keep emails in a list on the account page instead of sending them. */
+  mailer?: Mailer
   log?: boolean
 }
 
@@ -43,6 +50,8 @@ export async function buildApp(db: Db, o: Options = {}) {
     ajv: { customOptions: { removeAdditional: false, coerceTypes: true } } })
   if (o.origins?.length) await app.register(cors, { origin: o.origins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] })
   await app.register(rateLimit, { max: 600, timeWindow: '1 minute', errorResponseBuilder: () => new Oops(429, 'Too many tries. Wait a minute and try again.') })
+  const payMode = o.practicePayments === false ? 'off' : 'practice'
+  const mail = () => { if (o.mailer) void sendWaiting(db, o.mailer).catch(e => app.log.error(e)) }
   const strict = { config: { rateLimit: { max: o.limitSignIns ?? 10, timeWindow: '1 minute' } } }
 
   app.addHook('onSend', async (_q, r) => {
@@ -70,11 +79,12 @@ export async function buildApp(db: Db, o: Options = {}) {
   }
   const idOf = (q: FastifyRequest) => (q.params as { id: number }).id
   const me = (u: Row): Me => {
-    const base = { id: u.id, role: u.role, name: u.name, email: u.email }
+    const base = { id: u.id, role: u.role, name: u.name, email: u.email, alerts: !!u.alerts }
     if (u.role === 'cook') return { ...base, cook: cookProfile(db, u.id) }
     if (u.role === 'admin') return base
     const c = db.get('SELECT * FROM clients WHERE user_id=?', u.id)!
-    return { ...base, client: { street: c.street, city: c.city, state: c.state, zip: c.zip, entryNotes: c.entry_notes } }
+    return { ...base, client: { street: c.street, city: c.city, state: c.state, zip: c.zip, entryNotes: c.entry_notes, household: c.household ? JSON.parse(c.household) : null,
+      favorites: db.all('SELECT cook_id FROM favorites WHERE client_id=?', u.id).map(f => f.cook_id) } }
   }
 
   /* ---------- accounts ---------- */
@@ -111,13 +121,16 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.post('/api/me/delete', { ...strict, ...body({ password: str(200) }) }, async q => {
     const u = user(q, 'client', 'cook')
     must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
+    must(u.role !== 'client' || !db.get(`SELECT 1 FROM payments WHERE client_id=? AND status IN ('due','failed')`, u.id), 'Pay for your last visit first. You can do that on the Payments page.', 409)
     db.tx(() => {
       cancelAll(db, u.id, u.role)
       // Past visits belong to the other person too, so the row stays without anything that identifies its owner.
       db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='' WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
       db.run('DELETE FROM sessions WHERE user_id=?', u.id)
+      db.run('DELETE FROM emails WHERE user_id=?', u.id)
       db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, allergens='[]', avoid='' WHERE client_id=?`, u.id)
+      if (u.role === 'client') db.run(`UPDATE reviews SET body='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
     })
     return { ok: true }
   })
@@ -130,18 +143,37 @@ export async function buildApp(db: Db, o: Options = {}) {
     return me(userFor(db, tokenOf(q))!)
   })
 
+  app.post('/api/me/client/favorite', body({ cookId: { type: 'integer' }, on: { type: 'boolean' } }), async q => {
+    const u = user(q, 'client'), b = q.body as { cookId: number; on: boolean }
+    if (b.on) { must(cookPage(db, b.cookId), 'We couldn’t find that cook.', 404); db.run('INSERT OR IGNORE INTO favorites VALUES(?,?)', u.id, b.cookId) }
+    else db.run('DELETE FROM favorites WHERE client_id=? AND cook_id=?', u.id, b.cookId)
+    return me(u)
+  })
+  app.post('/api/me/client/forget', async q => { const u = user(q, 'client'); db.run('UPDATE clients SET household=NULL WHERE user_id=?', u.id); return me(u) })
+  app.put('/api/me/alerts', body({ on: { type: 'boolean' } }), async q => { db.run('UPDATE users SET alerts=? WHERE id=?', Number((q.body as { on: boolean }).on), user(q, 'client', 'cook').id); return me(userFor(db, tokenOf(q))!) })
+  // Only while no email company is connected. Real emails belong in the person's inbox.
+  app.get('/api/me/emails', async q => {
+    const u = user(q, 'client', 'cook')
+    return { practice: !o.mailer, emails: o.mailer ? [] : db.all('SELECT id, subject, at FROM emails WHERE user_id=? ORDER BY id DESC LIMIT 20', u.id).map(m => ({ ...m, at: `${m.at.replace(' ', 'T')}Z` })) }
+  })
+
   /* ---------- a cook's own pages ---------- */
+  app.put('/api/me/cook/pause', body({ paused: { type: 'boolean' } }), async q => { const u = user(q, 'cook'); db.run('UPDATE cooks SET paused=? WHERE user_id=?', Number((q.body as { paused: boolean }).paused), u.id); return me(u) })
+  app.put('/api/me/cook/replies', body({ replies: list_(str(1000, 1), MAX_REPLIES) }), async q => { const u = user(q, 'cook'); db.run('UPDATE cooks SET replies=? WHERE user_id=?', JSON.stringify((q.body as { replies: string[] }).replies), u.id); return me(u) })
+  app.get('/api/me/cook/preview', async q => cookPage(db, user(q, 'cook').id, true))
   app.put('/api/me/cook', body({
-    name: str(80, 2), city: str(80, 2), state: oneOf(Object.keys(STATES)), zone: oneOf(Object.keys(ZONES)), cuisine: str(60), bio: str(600),
+    name: str(80, 2), city: str(80, 2), state: oneOf(Object.keys(STATES)), zone: oneOf(Object.keys(ZONES)), cuisines: { ...list_(oneOf(CUISINES), CUISINES.length), uniqueItems: true }, cuisine: str(60), diets: { ...list_(oneOf(DIETS), DIETS.length), uniqueItems: true }, face: { type: ['string', 'null'], maxLength: 40 }, bio: str(600),
     rateCents: int(0, 50_000), years: int(0, 80), travel: str(200),
     dishes: list_({ type: 'object', additionalProperties: false, required: ['name', 'ingredients', 'utensils'],
       properties: { id: { type: 'integer' }, name: str(80, 1), photo: { type: ['string', 'null'], maxLength: 40 }, ingredients: list_(str(80, 1), 40), utensils: list_(str(80, 1), 20) } }, 40),
   }), async q => {
     const u = user(q, 'cook')
-    const b = q.body as { name: string; city: string; state: string; zone: string; cuisine: string; bio: string; rateCents: number; years: number; travel: string; dishes: { id?: number; name: string; photo?: string | null; ingredients: string[]; utensils: string[] }[] }
+    const b = q.body as { name: string; city: string; state: string; zone: string; cuisines: string[]; cuisine: string; diets: string[]; face: string | null; bio: string; rateCents: number; years: number; travel: string; dishes: { id?: number; name: string; photo?: string | null; ingredients: string[]; utensils: string[] }[] }
     db.tx(() => {
       db.run('UPDATE users SET name=? WHERE id=?', b.name.trim(), u.id)
-      db.run('UPDATE cooks SET city=?, state=?, zone=?, cuisine=?, bio=?, rate_cents=?, years=?, travel=? WHERE user_id=?', b.city.trim(), b.state, b.zone, b.cuisine.trim(), b.bio.trim(), b.rateCents, b.years, b.travel.trim(), u.id)
+      db.run('UPDATE cooks SET city=?, state=?, zone=?, cuisines=?, cuisine=?, bio=?, rate_cents=?, years=?, travel=? WHERE user_id=?', b.city.trim(), b.state, b.zone, JSON.stringify(b.cuisines), b.cuisine.trim(), b.bio.trim(), b.rateCents, b.years, b.travel.trim(), u.id)
+      must(!b.face || db.get('SELECT 1 FROM photos WHERE id=? AND cook_id=?', b.face, u.id), 'Add that photo again.')
+      db.run('UPDATE cooks SET diets=?, face=? WHERE user_id=?', JSON.stringify(b.diets), b.face, u.id)
       const mine = db.all('SELECT id FROM dishes WHERE cook_id=?', u.id).map(d => d.id as number)
       const kept = b.dishes.map(d => d.id).filter(x => x !== undefined)
       for (const id of mine) if (!kept.includes(id)) db.run('DELETE FROM dishes WHERE id=?', id)
@@ -157,11 +189,11 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/me/cook/photo', { bodyLimit: MAX_PHOTO_BYTES * 1.4, ...body({ data: { type: 'string', maxLength: Math.ceil(MAX_PHOTO_BYTES * 1.35) } }) }, async q =>
     ({ id: savePhoto(db, user(q, 'cook').id, Buffer.from((q.body as { data: string }).data, 'base64')) }))
-  // A photo never changes once it has an id, so browsers can keep it.
+  // A cook's photo never changes once it has an id, so browsers can keep it. A menu photo may be swapped for a better one.
   app.get('/api/photos/:id', { config: { rateLimit: false } }, async (q, r) => {
-    const data = readPhoto(db, (q.params as { id: string }).id)
+    const { id } = q.params as { id: string }, data = readPhoto(db, id)
     must(data, 'We couldn’t find that photo.', 404)
-    return r.header('Cache-Control', 'public, max-age=31536000, immutable').type('image/jpeg').send(Buffer.from(data))
+    return r.header('Cache-Control', id.startsWith('menu-') ? 'public, max-age=86400' : 'public, max-age=31536000, immutable').type('image/jpeg').send(Buffer.from(data))
   })
   const hours = (id: number) => {
     const zone = db.get('SELECT zone FROM cooks WHERE user_id=?', id)!.zone
@@ -194,7 +226,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
 
   /* ---------- finding a cook, no account needed ---------- */
-  app.get('/api/cooks', query({ q: str(100), cuisine: str(60), state: str(2), date: str(10) }), async q => findCooks(db, q.query as Record<string, string>))
+  app.get('/api/cooks', query({ q: str(100), cuisine: str(60), state: str(2), date: str(10), diets: str(100) }), async q => findCooks(db, q.query as Record<string, string>))
   app.get('/api/cooks/:id', { schema: { params } }, async q => {
     const c = cookPage(db, idOf(q))
     must(c, 'We couldn’t find that cook.', 404)
@@ -203,16 +235,38 @@ export async function buildApp(db: Db, o: Options = {}) {
 
   /* ---------- visits ---------- */
   app.get('/api/bookings', async q => { const u = user(q, 'client', 'cook'); return list(db, u.id, u.role) })
-  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000) }), async q => {
+  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' } }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
     const u = user(q, 'client')
-    return view(db, u.id, request(db, u.id, q.body as NewRequest))
+    const id = request(db, u.id, q.body as NewRequest)
+    mail()
+    return view(db, u.id, id, payMode)
   })
-  app.get('/api/bookings/:id', { schema: { params } }, async q => view(db, user(q, 'client', 'cook').id, idOf(q)))
+  app.get('/api/bookings/:id', { schema: { params } }, async q => view(db, user(q, 'client', 'cook').id, idOf(q), payMode))
   const owner = oneOf(['client', 'cook'])
   app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
-    ...body({ slot, body: str(2000), dishId: { type: 'integer' }, name: str(80), servings: int(1, 60), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
+    ...body({ slot, body: str(2000), dish: str(40), stars: int(1, 5), method: { type: 'integer' }, name: str(80), servings: int(1, 60), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
       kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, terms: { type: 'integer' } }, []).schema } },
-  async q => act(db, user(q, 'client', 'cook').id, idOf(q), (q.params as { action: string }).action, q.body as object))
+  async q => {
+    const u = user(q, 'client', 'cook')
+    act(db, u.id, idOf(q), (q.params as { action: string }).action, q.body as object, payMode)
+    if (payMode !== 'off') await chargeDue(db, practice)
+    mail()
+    return view(db, u.id, idOf(q), payMode)
+  })
+
+  /* ---------- payments ---------- */
+  app.get('/api/me/payments', async q => { const u = user(q, 'client', 'cook'); return paymentsFor(db, u.id, u.role, payMode) })
+  app.post('/api/me/payments/methods', body({ kind: oneOf(PAY_KINDS.map(k => k.kind)) }), async q => {
+    const u = user(q, 'client')
+    must(payMode === 'practice', 'Payment isn’t set up yet.', 409)
+    addMethod(db, u.id, (q.body as { kind: PayKind }).kind)
+    return paymentsFor(db, u.id, 'client', payMode)
+  })
+  app.post('/api/me/payments/methods/:id/remove', { schema: { params } }, async q => { const u = user(q, 'client'); removeMethod(db, u.id, idOf(q)); return paymentsFor(db, u.id, 'client', payMode) })
+  // Visits nobody marked as finished end by themselves, and a payment company can be out of reach for a while.
+  const timer = setInterval(() => { mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
+  timer.unref()
+  app.addHook('onClose', async () => clearInterval(timer))
 
   /* ---------- the team's page ---------- */
   app.get('/api/admin/cooks', async q => {

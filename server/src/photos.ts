@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { menuPhoto } from '@cook/shared'
 import type { Db } from './db.ts'
 import { must } from './errors.ts'
 
@@ -32,7 +35,17 @@ export function savePhoto(db: Db, cookId: number, data: Uint8Array): string {
   db.run('INSERT INTO photos(id,cook_id,data) VALUES(?,?,?)', id, cookId, clean)
   return id
 }
-export const readPhoto = (db: Db, id: string): Uint8Array | undefined => db.get('SELECT data FROM photos WHERE id=?', id)?.data
+const menuFiles = new Map<string, Uint8Array>()
+/** A photo from the shared menu. It is kept in memory after the first time. */
+function readMenuPhoto(key: string) {
+  const file = resolve(import.meta.dirname, `../../app/assets/dishes/${key}.jpg`)
+  if (!menuFiles.has(key) && existsSync(file)) menuFiles.set(key, readFileSync(file))
+  return menuFiles.get(key)
+}
+export const readPhoto = (db: Db, id: string): Uint8Array | undefined => {
+  const key = menuPhoto(id)
+  return key ? readMenuPhoto(key) : db.get('SELECT data FROM photos WHERE id=?', id)?.data
+}
 /** Photos that were replaced, or added but never saved with a dish. */
 export const dropUnused = (db: Db, cookId: number) =>
-  db.run('DELETE FROM photos WHERE cook_id=?1 AND id NOT IN (SELECT photo FROM dishes WHERE cook_id=?1 AND photo IS NOT NULL)', cookId)
+  db.run('DELETE FROM photos WHERE cook_id=?1 AND id NOT IN (SELECT photo FROM dishes WHERE cook_id=?1 AND photo IS NOT NULL) AND id IS NOT (SELECT face FROM cooks WHERE user_id=?1)', cookId)

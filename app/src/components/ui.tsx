@@ -31,15 +31,29 @@ export function Button({ label, onPress, kind = 'plain', busy, disabled, hint, o
 const ring = (color: string): ViewStyle => (Platform.OS === 'web' ? { outlineWidth: 3, outlineStyle: 'solid', outlineColor: color, outlineOffset: 2 } : {})
 
 export function Field({ label, hideLabel, help, box, style, ...p }: TextInputProps & { label: string; hideLabel?: boolean; help?: string; box?: StyleProp<ViewStyle> }) {
-  const c = useTheme(), [focus, setFocus] = useState(false)
+  const c = useTheme(), [focus, setFocus] = useState(false), [shown, setShown] = useState(false), secret = !!p.secureTextEntry
   return (
     <View style={[{ gap: 5 }, box]}>
       {hideLabel ? null : <T bold aria-hidden>{label}</T>}
-      <TextInput aria-label={label} placeholderTextColor={c.soft} {...p}
+      <View>
+      <TextInput aria-label={label} placeholderTextColor={c.soft} {...p} secureTextEntry={secret && !shown} {...(secret ? { autoCapitalize: 'none' as const, autoCorrect: false } : {})}
         onFocus={e => { setFocus(true); p.onFocus?.(e) }} onBlur={e => { setFocus(false); p.onBlur?.(e) }}
-        style={[s.input, { borderColor: focus ? c.act : c.line, backgroundColor: c.bg, color: c.ink }, p.multiline && { minHeight: 96, textAlignVertical: 'top' }, Platform.OS === 'web' && { outlineStyle: 'none' } as object, focus && ring(c.bad), style]} />
+        style={[s.input, { borderColor: focus ? c.act : c.line, backgroundColor: c.bg, color: c.ink }, p.multiline && { minHeight: 96, textAlignVertical: 'top' }, Platform.OS === 'web' && { outlineStyle: 'none' } as object, focus && ring(c.bad), secret && { paddingRight: 54 }, style]} />
+      {secret ? <Eye on={shown} onPress={() => setShown(!shown)} /> : null}
+      </View>
       {help ? <T size="small" soft>{help}</T> : null}
     </View>
+  )
+}
+
+/** Shows or hides a typed password. The eye has a line through it while the password is visible. */
+function Eye({ on, onPress }: { on: boolean; onPress(): void }) {
+  const c = useTheme(), [focus, setFocus] = useState(false)
+  return (
+    <Pressable role="button" aria-label={on ? 'Hide password' : 'Show password'} onPress={onPress} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} style={[s.eye, focus && ring(c.bad)]}>
+      <View style={[s.eyeShape, { borderColor: c.ink }]}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink }} /></View>
+      {on ? <View style={[s.eyeLine, { backgroundColor: c.ink, borderColor: c.bg }]} /> : null}
+    </Pressable>
   )
 }
 
@@ -78,6 +92,9 @@ const s = StyleSheet.create({
   button: { minHeight: 46, borderRadius: 10, borderWidth: 1.5, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   small: { minHeight: 44, paddingHorizontal: 11 },
   input: { minHeight: 46, borderWidth: 1.5, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: font.body },
+  eye: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  eyeShape: { width: 26, height: 17, borderWidth: 2, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  eyeLine: { position: 'absolute', width: 28, height: 4, borderBottomWidth: 1.5, transform: [{ rotate: '-40deg' }] },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, alignItems: 'center' },
   card: { borderWidth: 1.5, borderRadius: 16, padding: 16, gap: 10 },
   panel: { borderRadius: 14, padding: 16, gap: 10 },

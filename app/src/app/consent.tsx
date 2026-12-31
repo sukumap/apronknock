@@ -17,7 +17,7 @@ export default function Consent() {
   const { me, setMe } = useSession(), go = useRouter(), a = useAction(), [name, setName] = useState(''), [yes, setYes] = useState(false)
   const s = me?.cook?.screening
   return (
-    <Page title="Background check disclosure" role="cook" narrow>
+    <Page title="Background check disclosure" role="cook" narrow bare>
       <T size="title">Background check disclosure</T>
       <Panel><T bold>Draft wording for testing. A lawyer must approve the final text.</T></Panel>
       <T>We may obtain a consumer report about you, for the purpose of deciding whether you can offer cooking visits through this service. The report may include your identity, address history, criminal records and sex offender registry records.</T>

@@ -1,18 +1,19 @@
-import type { CookPage, Dish } from '@cook/shared'
+import type { CookPage, MenuDish } from '@cook/shared'
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { api } from '../../lib/api'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { DishPhoto } from '../DishPhoto'
+import { Menu } from '../Menu'
 import { Button, Field, Panel, Row, Stack, T } from '../ui'
 import type { StepProps } from './types'
 
 export function DishStep({ b, act, busy }: StepProps) {
-  const c = useTheme(), { me } = useSession(), [own, setOwn] = useState(''), [usual, setUsual] = useState<Dish[]>(me?.cook?.dishes ?? [])
+  const c = useTheme(), { me } = useSession(), [own, setOwn] = useState(''), [menu, setMenu] = useState<MenuDish[]>(me?.cook?.menu ?? [])
   const can = b.status === 'planning' || b.status === 'booked'
-  useEffect(() => { if (b.role === 'client') void api<CookPage>('GET', `/cooks/${b.cookId}`).then(k => setUsual(k.dishes)).catch(() => {}) }, [b.role, b.cookId])
-  const left = usual.filter(u => !b.dishes.some(d => d.name.toLowerCase() === u.name.toLowerCase()))
+  useEffect(() => { if (b.role === 'client') void api<CookPage>('GET', `/cooks/${b.cookId}`).then(k => setMenu(k.menu)).catch(() => {}) }, [b.role, b.cookId])
+  const left = menu.filter(u => !b.dishes.some(d => d.name.toLowerCase() === u.name.toLowerCase()))
   return (
     <Stack gap={18}>
       <T size="heading">Dishes for this visit</T>
@@ -33,7 +34,7 @@ export function DishStep({ b, act, busy }: StepProps) {
         </View>))}
         {b.dishes.length ? null : <Panel><T>No dishes yet. Suggest one here, or talk it over in messages first.</T></Panel>}
       </View>
-      {can && left.length ? <Stack gap={8}><T bold>{b.role === 'cook' ? 'Suggest one of your usual dishes' : `Suggest one of ${b.with}’s usual dishes`}</T><Row>{left.map(d => <Button small key={d.id} label={d.name} hint={`Suggest ${d.name}`} disabled={busy} onPress={() => act('addDish', { dishId: d.id })} />)}</Row></Stack> : null}
+      {can && left.length ? <Stack><T size="heading">{b.role === 'cook' ? 'Suggest a dish from your menu' : `Suggest a dish from ${b.with}’s menu`}</T><Menu dishes={left} verb="Suggest" own={b.role === 'cook' ? 'Your own dishes' : `${b.with}’s own dishes`} disabled={() => busy} onPress={d => void act('addDish', { dish: d.key })} /></Stack> : null}
       {can ? <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
         <Field label="Something else" value={own} onChangeText={setOwn} placeholder="Name a dish" maxLength={80} box={{ flex: 1 }} />
         <Button label="Suggest" disabled={busy || !own.trim()} onPress={async () => { if (await act('addDish', { name: own })) setOwn('') }} />

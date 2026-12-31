@@ -26,7 +26,7 @@ function Steps({ s }: { s: Screening }) {
     <T size="title">{s.listed ? 'You are approved' : 'Get approved to cook'}</T>
     <T>{s.suspended ? 'Your page is paused while our team looks into something. We will contact you.' : s.listed ? 'Clients can find you and send requests.' : 'Clients can find you once all of these are done.'}</T>
     <View style={{ maxWidth: 640 }}>
-      <Step title="Fill in your profile" done={s.profileReady}>{s.profileReady ? null : <><T>Add your cuisine, your rate, a few words about your cooking and at least one dish.</T><Row><Button label="Open my profile" onPress={() => go.push('/profile')} /></Row></>}</Step>
+      <Step title="Fill in your profile" done={s.profileReady}>{s.profileReady ? null : <><T>Add the cuisines you cook, your rate and a few words about your cooking.</T><Row><Button label="Open my profile" onPress={() => go.push('/profile')} /></Row></>}</Step>
       <Step title="Food safety certificate" done={s.certVerified}><Certificate s={s} key={s.certNumber} /></Step>
       <Step title="Interview and trial cook" done={s.interviewPassed}>{s.interviewPassed ? null : <T>Our team contacts you to set this up.</T>}</Step>
       <Step title="Consent to a background check" done={!!s.consentAt}>{s.consentAt ? <T soft>Signed by {s.consentName}</T> : s.interviewPassed ? <Row><Button label="Read and sign" onPress={() => go.push('/consent')} /></Row> : <T>This opens after your interview and trial cook.</T>}</Step>

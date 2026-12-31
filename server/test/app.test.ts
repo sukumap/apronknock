@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { CHECKLIST, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { CHECKLIST, MENU, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
+import { sendWaiting } from '../src/email.ts'
 import { cleanJpeg } from '../src/photos.ts'
-import { DEMO_PASSWORD, samplePhotos, seed } from '../src/seed.ts'
+import { DEMO_PASSWORD, newerSamples, samplePhotos, seed } from '../src/seed.ts'
 
 let db: Db, app: Awaited<ReturnType<typeof buildApp>>
 const tokens: Record<string, string> = {}
@@ -25,7 +26,7 @@ beforeEach(async () => {
     tokens[n] = (await app.inject({ method: 'POST', url: '/api/login', payload: { email: `${n}@example.com`, password: DEMO_PASSWORD } })).json().token
   }
 })
-const rosa = async () => (await ok(null, 'GET', '/cooks')).find((c: any) => c.name === 'Rosa M.')
+const rosa = async () => ok(null, 'GET', `/cooks/${(await ok(null, 'GET', '/cooks')).find((c: any) => c.name === 'Rosa M.').id}`)
 const ask = { people: 4, noAllergies: true, allergens: [], avoid: '', message: '' }
 async function start(more: object = {}): Promise<Booking> {
   const c = await rosa(), page = await ok(null, 'GET', `/cooks/${c.id}`)
@@ -33,14 +34,15 @@ async function start(more: object = {}): Promise<Booking> {
 }
 const act = (who: string, b: Booking, action: string, args: object = {}) => ok(who, 'POST', `/bookings/${b.id}/${action}`, args) as Promise<Booking>
 async function planned(more: object = {}) { const b = await start(more); return act('rosa', b, 'accept', { slot: b.offered[0] }) }
+const wallet = async (kind = 'card') => ((await ok('sam', 'GET', '/me/payments')).methods.find((m: any) => m.kind === kind) ?? (await ok('sam', 'POST', '/me/payments/methods', { kind })).methods.at(-1)).id as number
 async function booked(more: object = {}) {
   let b = await planned(more)
-  const dish = (await rosa()).dishes[0]
-  b = await act('sam', b, 'addDish', { dishId: dish.id })
+  const dish = (await rosa()).menu[0]
+  b = await act('sam', b, 'addDish', { dish: dish.key })
   b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
   b = await act('rosa', b, 'agreeList', { terms: b.terms })
   b = await act('sam', b, 'agreeList', { terms: b.terms })
-  return act('sam', b, 'book', { terms: b.terms })
+  return act('sam', b, 'book', { terms: b.terms, method: await wallet() })
 }
 
 test('dates and times read naturally', () => {
@@ -66,7 +68,7 @@ test('one booking from first request to finished visit', async () => {
   assert.equal(b.slot, b.offered[1])
   assert.ok(!(await ok(null, 'GET', `/cooks/${b.cookId}`)).open.includes(b.slot), 'an agreed time is no longer open')
   assert.equal(b.street, null, 'the cook can’t see the address yet')
-  b = await act('sam', b, 'addDish', { dishId: (await rosa()).dishes[0].id })
+  b = await act('sam', b, 'addDish', { dish: (await rosa()).menu[0].key })
   assert.equal(b.dishes[0]!.servings, 4)
   assert.ok(b.items.filter(i => i.kind === 'ingredient').every(i => i.owner === 'client'), 'the client has the ingredients by default')
   await fails(409, 'sam', 'POST', `/bookings/${b.id}/agreeList`, { terms: b.terms })
@@ -76,7 +78,8 @@ test('one booking from first request to finished visit', async () => {
   await fails(409, 'sam', 'POST', `/bookings/${b.id}/book`, { terms: b.terms })
   b = await act('sam', b, 'agreeList', { terms: b.terms })
   await fails(403, 'rosa', 'POST', `/bookings/${b.id}/book`, { terms: b.terms })
-  b = await act('sam', b, 'book', { terms: b.terms })
+  await fails(422, 'sam', 'POST', `/bookings/${b.id}/book`, { terms: b.terms })
+  b = await act('sam', b, 'book', { terms: b.terms, method: await wallet() })
   assert.equal(b.status, 'booked')
   b = await ok('rosa', 'GET', `/bookings/${b.id}`)
   assert.match(b.street!, /100 Sample Street, Royal Oak, MI 48067/)
@@ -104,7 +107,7 @@ test('changing the plan needs both people to agree again', async () => {
 
 test('nobody can agree to a list they have not seen', async () => {
   let b = await planned()
-  b = await act('sam', b, 'addDish', { dishId: (await rosa()).dishes[0].id })
+  b = await act('sam', b, 'addDish', { dish: (await rosa()).menu[0].key })
   b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
   const old = b.terms
   await act('rosa', b, 'setOwner', { ids: [b.items.find(i => i.kind === 'ingredient')!.id], owner: 'cook' })
@@ -130,9 +133,9 @@ test('the allergy question has to be answered', async () => {
 
 test('removing a dish removes only its own ingredients', async () => {
   let b = await planned()
-  const [tacos, , ench] = (await rosa()).dishes
-  b = await act('sam', b, 'addDish', { dishId: tacos.id })
-  b = await act('sam', b, 'addDish', { dishId: ench.id })
+  const [tacos, , ench] = (await rosa()).menu
+  b = await act('sam', b, 'addDish', { dish: tacos.key })
+  b = await act('sam', b, 'addDish', { dish: ench.key })
   b = await act('rosa', b, 'addItem', { kind: 'ingredient', name: 'Bay leaves', qty: '2' })
   b = await act('sam', b, 'dropDish', { id: b.dishes[0]!.id })
   const names = b.items.filter(i => i.kind === 'ingredient').map(i => i.name)
@@ -199,7 +202,7 @@ test('a new cook is hidden until every approval step is done, in order', async (
   await fails(409, 'noor', 'POST', '/me/cook/consent', { name: 'Noor Haddad', version: 'draft' })
   await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true })
   await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { check: 'ordered' })
-  await ok('noor', 'PUT', '/me/cook', { name: 'Noor Haddad', city: 'Dearborn', state: 'MI', zone: 'America/New_York', cuisine: 'Lebanese', bio: 'Home cooking.', rateCents: 3500, years: 4, travel: '', dishes: [{ name: 'Lentil soup', ingredients: ['Lentils'], utensils: [] }] })
+  await ok('noor', 'PUT', '/me/cook', { name: 'Noor Haddad', city: 'Dearborn', state: 'MI', zone: 'America/New_York', cuisines: [], diets: [], face: null, cuisine: 'Lebanese', bio: 'Home cooking.', rateCents: 3500, years: 4, travel: '', dishes: [{ name: 'Lentil soup', ingredients: ['Lentils'], utensils: [] }] })
   await ok('noor', 'PUT', '/me/cook/certificate', { issuer: 'Course', number: '1', expires: '2030-01-01' })
   await ok('team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true, interviewPassed: true })
   await ok('noor', 'POST', '/me/cook/consent', { name: 'Noor Haddad', version: 'draft' })
@@ -232,7 +235,7 @@ test('hidden details such as the location are removed from photos', () => {
 })
 
 test('cooks add, replace and remove dish photos', async () => {
-  const me = await ok('rosa', 'GET', '/me'), { screening: _s, ...cook } = me.cook
+  const me = await ok('rosa', 'GET', '/me'), { screening: _s, menu: _m, replies: _r, paused: _p, ...cook } = me.cook
   const save = (dishes: object[]) => ({ ...cook, name: 'Rosa Marín', dishes })
   const add = async () => (await ok('rosa', 'POST', '/me/cook/photo', { data: jpeg([0xdb, 'table']).toString('base64') })).id as string
   const get = async (id: string) => (await app.inject(`/api/photos/${id}`))
@@ -240,7 +243,7 @@ test('cooks add, replace and remove dish photos', async () => {
   await ok('rosa', 'PUT', '/me/cook', save([dish]))
   const r = await get(first)
   assert.deepEqual([r.statusCode, r.headers['content-type']], [200, 'image/jpeg'])
-  assert.equal((await rosa()).dishes[0].photo, first)
+  assert.equal((await rosa()).menu[0].photo, first)
   await fails(400, 'imani', 'PUT', '/me/cook', save([{ name: 'Stolen', photo: first, ingredients: [], utensils: [] }]))
   const second = await add()
   await ok('rosa', 'PUT', '/me/cook', save([{ ...dish, photo: second }]))
@@ -253,9 +256,11 @@ test('cooks add, replace and remove dish photos', async () => {
 test('search', async () => {
   const names = async (q: string) => (await ok(null, 'GET', `/cooks?${q}`)).map((c: any) => c.name)
   assert.deepEqual(await names('q=rice%20mexican'), ['Rosa M.'])
+  assert.deepEqual(await names('cuisine=thai'), ['Wei L.'])
   assert.deepEqual(await names('cuisine=Chinese'), ['Wei L.'])
   assert.deepEqual(await names('state=CA'), [])
-  assert.equal((await names('')).length, 4)
+  assert.deepEqual(await names('q=lasagna'), ['Elena R.'])
+  assert.equal((await names('')).length, 6)
 })
 
 test('accounts', async () => {
@@ -283,9 +288,188 @@ test('sign-in attempts are limited', async () => {
 })
 
 test('sample dishes get photos once, also when the accounts came first', async () => {
-  assert.ok((await ok(null, 'GET', '/cooks')).every((c: any) => c.dishes.every((d: any) => d.photo)))
+  assert.ok((await ok(null, 'GET', '/cooks')).every((c: any) => c.sample.length === 3 && c.sample.every((d: any) => d.photo)))
   assert.equal(samplePhotos(db), 0)
   db.run("UPDATE dishes SET photo=NULL, name='Vegetable enchiladas' WHERE name='Chicken enchiladas'")
   assert.equal(samplePhotos(db), 1)
-  assert.equal((await rosa()).dishes[2].name, 'Chicken enchiladas')
+  assert.equal((await rosa()).menu[2].name, 'Chicken enchiladas')
+})
+
+test('a cook’s menu follows the cuisines they chose', async () => {
+  let k = await rosa()
+  assert.ok(k.menu.some((d: any) => d.key === 'jerk-chicken') && !k.menu.some((d: any) => d.cuisine === 'Italian'))
+  assert.equal(new Set(k.menu.map((d: any) => d.name.toLowerCase())).size, k.menu.length, 'the cook’s own version replaces the shared one')
+  const { screening: _s, replies: _r, paused: _p, ...cook } = (await ok('rosa', 'GET', '/me')).cook, save = (more: object) => ({ ...cook, name: 'Rosa Marín', menu: undefined, ...more })
+  await ok('rosa', 'PUT', '/me/cook', save({ cuisines: ['Italian'] }))
+  k = await rosa()
+  assert.ok(k.menu.some((d: any) => d.key === 'lasagna') && !k.menu.some((d: any) => d.key === 'jerk-chicken'))
+  await fails(400, 'rosa', 'PUT', '/me/cook', save({ cuisines: ['Martian'] }))
+  await ok('rosa', 'PUT', '/me/cook', save({ cuisines: [], cuisine: '', dishes: [] }))
+  assert.equal((await ok('rosa', 'GET', '/me')).cook.screening.listed, false, 'nothing to cook means not listed')
+})
+
+test('every menu dish has a photo and a credit', async () => {
+  assert.deepEqual(MENU.map(d => d.key).sort(), PHOTO_CREDITS.map(p => p.file).sort())
+  for (const d of MENU) assert.equal((await app.inject(`/api/photos/${d.photo}`)).statusCode, 200, d.key)
+})
+
+test('dishes picked with the request are on the plan from the start', async () => {
+  let b = await start({ dishes: ['jerk-chicken', (await rosa()).menu[0].key] })
+  assert.deepEqual(b.dishes.map(d => [d.name, d.photo?.startsWith('menu-'), d.by, d.agreed]), [['Jerk chicken', true, 'client', false], ['Vegetable tacos', false, 'client', false]])
+  assert.equal(b.turn!.step, 'time')
+  b = await act('rosa', b, 'accept', { slot: b.offered[0] })
+  assert.deepEqual(b.turn, { who: 'cook', text: 'Answer the suggested dish', step: 'dishes' })
+  assert.ok(b.items.some(i => i.name === 'Scallions' && i.owner === 'client') && b.items.some(i => i.name === 'Food thermometer'))
+  await act('sam', b, 'cancel')
+  const page = await rosa()
+  await fails(409, 'sam', 'POST', '/bookings', { ...ask, cookId: page.id, slots: [page.open[0]], dishes: ['lasagna'] })
+})
+
+test('only a client with a finished visit can review a cook, once', async () => {
+  const before = (await rosa()).rating
+  assert.deepEqual(before, { stars: 4.7, count: 3 })
+  assert.equal((await ok(null, 'GET', '/cooks')).find((c: any) => c.name === 'Daniel P.').rating, null)
+  let b = await booked()
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/review`, { stars: 5 })
+  db.run("UPDATE bookings SET status='completed' WHERE id=?", b.id)
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/review`, { stars: 5 })
+  await fails(400, 'sam', 'POST', `/bookings/${b.id}/review`, { stars: 6 })
+  await act('sam', b, 'review', { stars: 1, body: 'Too salty.' })
+  b = await act('sam', b, 'review', { stars: 3, body: 'Better on day two.' })
+  assert.deepEqual(b.review, { stars: 3, body: 'Better on day two.' })
+  const page = await rosa()
+  assert.deepEqual(page.rating, { stars: 4.3, count: 4 })
+  assert.deepEqual([page.reviews[0].by, page.reviews[0].body], ['Sam T.', 'Better on day two.'])
+})
+
+
+/** Puts the visit in the past and lets the cook finish it. */
+async function finish(b: Booking) {
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone), b.id)
+  for (const c of CHECKLIST.filter(c => c.stage === 'finish')) await act('rosa', b, 'check', { key: c.key, on: true })
+  return act('rosa', b, 'complete')
+}
+test('a saved payment is charged after the visit, and only then', async () => {
+  let b = await booked()
+  assert.deepEqual([b.payment!.status, b.payment!.cents, b.payment!.method], ['saved', 11400, 'Credit or debit card'])
+  await fails(409, 'sam', 'POST', `/me/payments/methods/${await wallet()}/remove`)
+  const done = await finish(b)
+  assert.deepEqual([done.payment!.status, done.payment!.method], ['paid', ''], 'the cook sees that it is paid, not how')
+  b = await ok('sam', 'GET', `/bookings/${b.id}`)
+  assert.equal(b.payment!.status, 'paid')
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/pay`, { method: await wallet() })
+  assert.equal((await ok('rosa', 'GET', '/me/payments')).payments[0].status, 'paid')
+  await ok('sam', 'POST', `/me/payments/methods/${await wallet()}/remove`)
+})
+
+test('changing or cancelling a booked visit drops the payment', async () => {
+  let b = await booked()
+  b = await act('sam', b, 'servings', { id: b.dishes[0]!.id, servings: 6 })
+  assert.equal(b.payment, null)
+  await act('sam', b, 'cancel')
+  assert.deepEqual((await ok('sam', 'GET', '/me/payments')).payments, [])
+})
+
+test('a declined payment can be paid another way', async () => {
+  let b = await planned({ dishes: ['jerk-chicken'] })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
+  await act('rosa', b, 'agreeList', { terms: b.terms })
+  await act('sam', b, 'agreeList', { terms: b.terms })
+  await act('sam', b, 'book', { terms: b.terms, method: await wallet('declined') })
+  assert.equal((await finish(b)).payment!.status, 'failed')
+  assert.match(await fails(409, 'sam', 'POST', '/me/delete', { password: DEMO_PASSWORD }), /Pay for your last visit/)
+  await fails(422, 'sam', 'POST', `/bookings/${b.id}/pay`, { method: 9999 })
+  assert.equal((await act('sam', b, 'pay', { method: await wallet('paypal') })).payment!.status, 'paid')
+})
+
+test('without a payment company, a live server takes no payment', async () => {
+  let b = await planned({ dishes: ['jerk-chicken'] })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
+  await act('rosa', b, 'agreeList', { terms: b.terms })
+  await act('sam', b, 'agreeList', { terms: b.terms })
+  app = await buildApp(db, { practicePayments: false })
+  await fails(409, 'sam', 'POST', '/me/payments/methods', { kind: 'card' })
+  b = await act('sam', b, 'book', { terms: b.terms })
+  assert.deepEqual([b.status, b.payMode, b.payment], ['booked', 'off', null])
+})
+
+test('a booked visit can move to another time without booking again', async () => {
+  let b = await booked()
+  const to = b.alternatives[0]!, was = b.slot
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/move`, { slot: '2030-01-01T09' })
+  b = await act('sam', b, 'move', { slot: to })
+  assert.deepEqual([b.move, b.slot, b.turn], [{ slot: to, by: 'client' }, was, { who: 'cook', text: 'Answer the new time', step: 'time' }])
+  await fails(400, 'sam', 'POST', `/bookings/${b.id}/acceptMove`)
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/move`, { slot: b.alternatives[1] })
+  b = await act('rosa', b, 'refuseMove')
+  assert.deepEqual([b.move, b.slot], [null, was])
+  await act('rosa', b, 'move', { slot: to })
+  b = await act('sam', b, 'acceptMove')
+  assert.deepEqual([b.slot, b.status, b.payment!.status, b.move], [to, 'booked', 'saved', null])
+  assert.ok((await rosa()).open.includes(was), 'the old time is open again')
+})
+
+test('a paused cook is hidden, but visits already agreed go on', async () => {
+  let b = await planned({ dishes: ['jerk-chicken'] })
+  await ok('rosa', 'PUT', '/me/cook/pause', { paused: true })
+  assert.ok(!(await ok(null, 'GET', '/cooks')).some((c: any) => c.name === 'Rosa M.'))
+  const page = await ok(null, 'GET', `/cooks/${b.cookId}`)
+  assert.deepEqual([page.paused, page.open], [true, []])
+  await fails(404, 'sam', 'POST', '/bookings', { ...ask, cookId: b.cookId, slots: b.alternatives.slice(0, 1) })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
+  await act('rosa', b, 'agreeList', { terms: b.terms })
+  await act('sam', b, 'agreeList', { terms: b.terms })
+  assert.equal((await act('sam', b, 'book', { terms: b.terms, method: await wallet() })).status, 'booked')
+})
+
+test('a cook sees their own page before it is listed, and saves replies', async () => {
+  assert.equal((await ok('noor', 'GET', '/me/cook/preview')).name, 'Noor H.')
+  await fails(403, 'sam', 'GET', '/me/cook/preview')
+  assert.deepEqual((await ok('rosa', 'PUT', '/me/cook/replies', { replies: ['I bring my own knives.'] })).cook.replies, ['I bring my own knives.'])
+})
+
+test('a cook’s own picture is kept and can’t be taken by someone else', async () => {
+  const { screening: _s, menu: _m, replies: _r, paused: _p, ...cook } = (await ok('rosa', 'GET', '/me')).cook
+  const { id } = await ok('rosa', 'POST', '/me/cook/photo', { data: jpeg([0xdb, 'table']).toString('base64') })
+  await ok('rosa', 'PUT', '/me/cook', { ...cook, name: 'Rosa Marín', face: id, diets: ['Halal'] })
+  assert.deepEqual([(await rosa()).face, (await app.inject(`/api/photos/${id}`)).statusCode], [id, 200])
+  await fails(400, 'imani', 'PUT', '/me/cook', { ...cook, dishes: [], name: 'Imani Kone', face: id })
+  const names = async (diets: string) => (await ok(null, 'GET', `/cooks?diets=${diets}`)).map((c: any) => c.name)
+  assert.deepEqual([await names('Halal'), await names('Halal,Dairy-free')], [['Rosa M.', 'Imani K.'], ['Imani K.']])
+})
+
+test('favorites and the household are remembered only when asked', async () => {
+  const c = await rosa()
+  assert.deepEqual((await ok('sam', 'POST', '/me/client/favorite', { cookId: c.id, on: true })).client.favorites, [c.id])
+  assert.deepEqual((await ok('sam', 'POST', '/me/client/favorite', { cookId: c.id, on: false })).client.favorites, [])
+  await fails(404, 'sam', 'POST', '/me/client/favorite', { cookId: 999, on: true })
+  const b = await start()
+  assert.equal((await ok('sam', 'GET', '/me')).client.household, null)
+  await act('sam', b, 'cancel')
+  await start({ noAllergies: false, allergens: ['Milk'], remember: true })
+  assert.deepEqual((await ok('sam', 'GET', '/me')).client.household, { people: 4, noAllergies: false, allergens: ['Milk'], avoid: '' })
+  assert.equal((await ok('sam', 'POST', '/me/client/forget')).client.household, null)
+})
+
+test('emails go to the other person, without the message text, and not one for every message', async () => {
+  const b = await start(), subjects = async (who: string) => (await ok(who, 'GET', '/me/emails')).emails.map((e: any) => e.subject).reverse()
+  await act('sam', b, 'message', { body: 'My door code is 1234' })
+  await act('sam', b, 'message', { body: 'Hello?' })
+  assert.deepEqual(await subjects('rosa'), ['Sam T. sent you a new request'])
+  const seen = await ok('rosa', 'GET', `/bookings/${b.id}`)
+  await act('rosa', b, 'read', { id: seen.messages.at(-1).id })
+  await act('sam', b, 'message', { body: 'Hello again' })
+  await act('sam', b, 'message', { body: 'And again' })
+  assert.deepEqual(await subjects('rosa'), ['Sam T. sent you a new request', 'Sam T. sent you a message'])
+  assert.ok(!db.all('SELECT body FROM emails').some(e => /1234|again/.test(e.body)))
+  await ok('sam', 'PUT', '/me/alerts', { on: false })
+  await act('rosa', b, 'accept', { slot: b.offered[0] })
+  assert.deepEqual(await subjects('sam'), [])
+  const sent: string[] = []
+  let down = true
+  const mailer = { send: async (m: { to: string }) => { if (down) throw new Error('down'); sent.push(m.to) } }
+  await sendWaiting(db, mailer); assert.deepEqual(sent, [])
+  down = false
+  await sendWaiting(db, mailer); await sendWaiting(db, mailer)
+  assert.deepEqual(sent, ['rosa@example.com', 'rosa@example.com'])
 })

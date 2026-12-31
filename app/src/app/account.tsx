@@ -1,20 +1,24 @@
-import type { ClientProfile, Me } from '@cook/shared'
+import type { ClientProfile, Household, Me } from '@cook/shared'
+import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Page } from '../components/Page'
 import { StateField, isState } from '../components/StateField'
-import { Button, Field, Panel, Problem, Row, Stack, T } from '../components/ui'
+import { Button, Field, Panel, Problem, Row, Stack, T, Tick } from '../components/ui'
 import { api } from '../lib/api'
-import { useAction } from '../lib/hooks'
+import { useAction, useLoad } from '../lib/hooks'
 import { useSession } from '../lib/session'
 
 export default function Account() {
-  const { me, leave } = useSession()
+  const { me, leave } = useSession(), go = useRouter()
   return (
     <Page title="Account" role={['client', 'cook', 'admin']} narrow>
       <T size="title">Your account</T>
       <T soft>{me?.email}</T>
       {me?.client ? <Address key={me.id} me={me} p={me.client} /> : null}
+      {me && me.role !== 'admin' ? <Row><Button label="Payments" onPress={() => go.push('/payments')} /><Button kind="quiet" label="Questions and answers" onPress={() => go.push('/faq')} /></Row> : null}
+      {me?.client?.household ? <Remembered h={me.client.household} /> : null}
+      {me && me.role !== 'admin' ? <Alerts on={me.alerts} /> : null}
       <Password />
       <Row><Button label="Sign out" onPress={() => void leave()} /></Row>
       {me && me.role !== 'admin' ? <Close /> : null}
@@ -22,7 +26,7 @@ export default function Account() {
   )
 }
 function Address({ me, p }: { me: Me; p: ClientProfile }) {
-  const { setMe } = useSession(), a = useAction(), [saved, setSaved] = useState(false), [f, setF] = useState({ name: me.name, ...p })
+  const { setMe } = useSession(), a = useAction(), [saved, setSaved] = useState(false), [f, setF] = useState({ name: me.name, street: p.street, city: p.city, state: p.state, zip: p.zip, entryNotes: p.entryNotes })
   const set = (k: keyof typeof f) => (v: string) => { setSaved(false); setF(x => ({ ...x, [k]: v })) }
   return (
     <Stack>
@@ -32,6 +36,33 @@ function Address({ me, p }: { me: Me; p: ClientProfile }) {
       <Field label="Getting in" value={f.entryNotes} onChangeText={set('entryNotes')} multiline maxLength={1000} placeholder="Parking, door, pets" />
       <Problem text={a.error} />
       <Row><Button kind="main" busy={a.busy} disabled={f.name.trim().length < 2 || f.city.trim().length < 2 || !isState(f.state) || !/^(\d{5})?$/.test(f.zip)} label="Save" onPress={() => void a.run(async () => { setMe(await api<Me>('PUT', '/me/client', f)); setSaved(true) })} />{saved ? <T role="status" bold>Saved</T> : null}</Row>
+    </Stack>
+  )
+}
+function Remembered({ h }: { h: Household }) {
+  const { setMe } = useSession(), a = useAction()
+  return (
+    <Panel>
+      <T bold>Remembered for your next request</T>
+      <T>{h.people} {h.people === 1 ? 'person' : 'people'}. {h.noAllergies ? 'No allergies.' : `Avoid: ${[...h.allergens, h.avoid].filter(Boolean).join(', ')}.`}</T>
+      <Problem text={a.error} />
+      <Row><Button busy={a.busy} label="Forget this" onPress={() => void a.run(async () => setMe(await api<Me>('POST', '/me/client/forget')))} /></Row>
+    </Panel>
+  )
+}
+interface Mail { id: number; subject: string; at: string }
+function Alerts({ on }: { on: boolean }) {
+  const { setMe } = useSession(), a = useAction(), [open, setOpen] = useState(false), { data } = useLoad<{ practice: boolean; emails: Mail[] }>('/me/emails')
+  return (
+    <Stack gap={8}>
+      <T size="heading">Email alerts</T>
+      <Tick label="Email me about requests, messages and changes to my visits" on={on} disabled={a.busy} onPress={() => void a.run(async () => setMe(await api<Me>('PUT', '/me/alerts', { on: !on })))} />
+      <Problem text={a.error} />
+      {data?.practice ? <Panel>
+        <T>Practice mode: no email is really sent yet. You can see here what we would have sent you.</T>
+        {data.emails.length ? <Row><Button small label={open ? 'Hide the emails' : `Show ${data.emails.length} email${data.emails.length > 1 ? 's' : ''}`} onPress={() => setOpen(!open)} /></Row> : <T soft>Nothing so far.</T>}
+        {open ? data.emails.map(m => <Stack key={m.id} gap={0}><T bold>{m.subject}</T><T soft size="small">{new Date(m.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</T></Stack>) : null}
+      </Panel> : null}
     </Stack>
   )
 }

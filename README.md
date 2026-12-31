@@ -25,7 +25,7 @@ Open http://localhost:3000. Every sample account uses the password `try-the-app-
 
 To follow one visit from both sides, sign in as Sam in one window and as Rosa in a private window. To start again, stop the server and delete the `data` folder.
 
-If you made your sample accounts before the dishes had photos, run `npm run seed` again. It adds the photos and leaves your accounts and visits alone.
+If you made your sample accounts with an older version, run `npm run seed` again. It adds the newer sample cooks, photos and reviews, and leaves your own accounts and visits alone.
 
 ### On your phone
 
@@ -37,10 +37,12 @@ If you made your sample accounts before the dishes had photos, run `npm run seed
 
 1. The client offers up to three of the cook's open times and answers the allergy question.
 2. The cook picks one, suggests another, or declines.
-3. They agree the dishes, with messages alongside.
+3. They agree the dishes, with messages alongside. The client can pick from the cook’s menu in the first request.
 4. They agree who brings what. The client has the ingredients by default, and the pair can move any item.
-5. The client books. Only then does the cook see the street address.
-6. Both tick off their checklists, and the cook finishes the visit.
+5. The client chooses how to pay and books. Only then does the cook see the street address.
+6. Both tick off their checklists, and the cook finishes the visit. The client is charged, and can review the cook.
+
+Either person can ask to move a visit to another of the cook's open times. It moves when the other agrees.
 
 If anything changes after someone has agreed, both have to agree again.
 
@@ -48,21 +50,29 @@ A cook stays hidden from clients until the profile, food certificate, interview,
 
 Most of the rules (visit length, start times, days ahead, who brings which utensil, the checklists) are at the top of [`shared/index.ts`](shared/index.ts).
 
+## The menu
+
+Each cook chooses the cuisines they are comfortable with. Clients then see every dish of those cuisines, plus the cook’s own dishes. To add a dish, add a line to `shared/menu.ts`, a photo with the same name in `app/assets/dishes` (JPEG, 4:3), and its credit in `shared/credits.ts`. A test checks that nothing is missing.
+
 ## Food photos
 
 Cooks add a photo of each dish on their Profile page. The app makes it smaller first, and the server removes hidden details such as where it was taken. The photos are kept in the database.
 
-The photos on the home page and for the sample cooks are in `app/assets/dishes`. They come from Wikimedia Commons under licences that allow business use. Some of those licences ask for credit, so keep the Photo credits page (the list is in [`shared/credits.ts`](shared/credits.ts)) for as long as you use the photos.
+The photos for the shared menu are in `app/assets/dishes`. They come from Wikimedia Commons and Flickr (found through Google’s Open Images collection) under licences that allow business use. Some of those licences ask for credit, so keep the Photo credits page (the list is in [`shared/credits.ts`](shared/credits.ts)) for as long as you use the photos.
 
 ## Before real people use it
 
 These need a decision, an account or a lawyer, so they are not in this version:
 
-- **Payment.** The app shows the price but takes no money.
+- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. Decide on the company, the service fee, the cancellation rule, refunds and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
+- **Reviews.** Clients can write anything in a review, and it shows straight away. Decide who checks them, because the team page can’t remove one yet.
+- **Questions and answers.** `app/src/app/faq.tsx` says that insurance and licences aren’t settled. Update it when they are.
 - **Background checks.** Order them in the screening company's own dashboard. The team page records only the outcome.
 - **Consent wording.** The text in `app/src/app/consent.tsx` is a draft. A lawyer has to replace it.
-- **Email and phone alerts.** People see new messages when they open the app. There is also no "forgot password" email yet.
-- **Privacy policy and terms.** Both app stores ask for a privacy policy.
+- **Email alerts.** They work in practice mode: the Account page lists what would have been sent. To send them for real, choose an email company, get a domain for the sending address, pass a `mailer` (see `server/src/email.ts`) to the app in `server/src/main.ts`, and set `PUBLIC_URL` to the address of the website so that the links work. US rules for commercial email also need a postal address if you ever send promotions.
+- **Phone alerts and "forgot password".** Neither exists yet.
+- **Contact address.** Put it in `CONTACT_EMAIL` in `shared/index.ts`. Until then the Contact page says there isn't one yet.
+- **Privacy policy and terms.** `app/src/app/privacy.tsx` and `terms.tsx` are drafts that say how the app works. A lawyer has to replace them. Both app stores ask for a privacy policy.
 - **Food licence and insurance questions** for each state where you launch.
 
 ## Putting it online

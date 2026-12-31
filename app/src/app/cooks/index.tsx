@@ -1,24 +1,33 @@
-import { bookableDates, dollars, shortDate, shortSlot } from '@cook/shared'
-import type { CookCard, Dish } from '@cook/shared'
-import { useRouter } from 'expo-router'
+import { CUISINES, DIETS, bookableDates, shortDate } from '@cook/shared'
+import type { CookCard } from '@cook/shared'
+import { useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
-import { DishPhoto } from '../../components/DishPhoto'
+import { CookTile } from '../../components/CookTile'
+import { CuisineTile } from '../../components/CuisineTile'
 import { Page } from '../../components/Page'
 import { StateField, isState } from '../../components/StateField'
-import { Button, Card, Field, Panel, Row, T, Waiting } from '../../components/ui'
+import { Button, Choices, Field, Panel, Row, T, Waiting } from '../../components/ui'
 import { useLoad } from '../../lib/hooks'
 import { useSession } from '../../lib/session'
-import { useTheme, useWide } from '../../lib/theme'
+import { useWide } from '../../lib/theme'
 
+const byRating = (a: CookCard, b: CookCard) => (b.rating?.stars ?? 0) - (a.rating?.stars ?? 0) || (b.rating?.count ?? 0) - (a.rating?.count ?? 0)
+const SORTS = {
+  rating: { label: 'Best rated', by: byRating },
+  price: { label: 'Lowest price', by: (a: CookCard, b: CookCard) => a.rateCents - b.rateCents || byRating(a, b) },
+  soon: { label: 'Free soonest', by: (a: CookCard, b: CookCard) => (a.nextOpen ?? '9').localeCompare(b.nextOpen ?? '9') || byRating(a, b) },
+}
+type Sort = keyof typeof SORTS
 const useSlow = (v: string) => { const [d, setD] = useState(v); useEffect(() => { const t = setTimeout(() => setD(v), 300); return () => clearTimeout(t) }, [v]); return d }
 
 export default function Cooks() {
-  const { me } = useSession(), go = useRouter(), c = useTheme(), wide = useWide(700)
-  const [q, setQ] = useState(''), [state, setState] = useState<string | null>(null), [date, setDate] = useState('')
+  const { me } = useSession(), wide = useWide(700)
+  const [q, setQ] = useState(''), [state, setState] = useState<string | null>(null), [date, setDate] = useState(''), { cuisine: first } = useLocalSearchParams<{ cuisine?: string }>(), [cuisine, setCuisine] = useState(first ?? ''), [sort, setSort] = useState<Sort>('rating'), [diets, setDiets] = useState<string[]>([]), [mine, setMine] = useState(false)
   const place = state ?? me?.client?.state ?? '', dates = useMemo(() => bookableDates(Intl.DateTimeFormat().resolvedOptions().timeZone), [])
   const text = useSlow(q.trim())
-  const { data, error, load } = useLoad<CookCard[]>(`/cooks?${new URLSearchParams({ q: text, state: isState(place) ? place : '', date })}`)
+  const { data: all, error, load } = useLoad<CookCard[]>(`/cooks?${new URLSearchParams({ q: text, state: isState(place) ? place : '', date, cuisine, diets: diets.join(',') })}`)
+  const favorites = me?.client?.favorites ?? [], found = mine && favorites.length ? all?.filter(k => favorites.includes(k.id)) : all, data = found && [...found].sort(SORTS[sort].by)
   return (
     <Page title="Find a cook">
       <T size="title">Find a cook who comes to you</T>
@@ -27,35 +36,38 @@ export default function Cooks() {
         <StateField any value={place} onChange={setState} />
       </View>
       <View style={{ gap: 5 }}>
+        <T bold>Cuisine</T>
+        <ScrollView horizontal role="group" aria-label="Cuisine" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 4 }}>
+          {CUISINES.map(x => <CuisineTile key={x} name={x} on={cuisine === x} onPress={() => setCuisine(cuisine === x ? '' : x)} />)}
+        </ScrollView>
+        {cuisine ? <Row><Button kind="quiet" label="Show every cuisine" onPress={() => setCuisine('')} /></Row> : null}
+      </View>
+      <View style={{ gap: 5 }}>
+        <T bold>Diet</T>
+        <ScrollView horizontal role="group" aria-label="Diet" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, padding: 4 }}>
+          {DIETS.map(x => <Button small key={x} label={x} on={diets.includes(x)} onPress={() => setDiets(l => (l.includes(x) ? l.filter(y => y !== x) : [...l, x]))} />)}
+        </ScrollView>
+        {diets.length ? <T soft size="small">Cooks tell us which diets they cook for. We don’t check it, so ask the cook.</T> : null}
+      </View>
+      <View style={{ gap: 5 }}>
         <T bold>Free on</T>
         <ScrollView horizontal role="group" aria-label="Free on" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, padding: 4 }}>
           <Button small label="Any day" on={!date} onPress={() => setDate('')} />
           {dates.map(d => <Button small key={d} label={shortDate(d)} on={date === d} onPress={() => setDate(d)} />)}
         </ScrollView>
       </View>
+      <View style={{ gap: 5 }}>
+        <T bold>Show first</T>
+        <Choices small label="Show first" value={sort} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).map(value => ({ value, label: SORTS[value].label }))} />
+      </View>
+      {favorites.length ? <Row><Button small on={mine} label="Only my favorites" onPress={() => setMine(!mine)} /></Row> : null}
       {!data ? <Waiting error={error} retry={load} /> : data.length ? (
         <View role="list" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
           {data.map(k => (
-            <Card key={k.id} style={{ width: wide ? '48%' : '100%', flexGrow: 1, maxWidth: wide ? '49%' : '100%', padding: 0, overflow: 'hidden', gap: 0 }}>
-              <Pictures dishes={k.dishes} />
-              <View style={{ padding: 16, gap: 8, flex: 1 }}>
-                <Row style={{ justifyContent: 'space-between' }}><T size="heading">{k.name}</T><T bold>{dollars(k.rateCents)} an hour</T></Row>
-                <T>{k.cuisine} cooking, {k.city}, {k.state}</T>
-                <T soft>{k.dishes.map(d => d.name).join(', ')}</T>
-                <T soft size="small">{k.nextOpen ? `Next free: ${shortSlot(k.nextOpen)}` : 'No free times in the next two weeks'}</T>
-                <Row style={{ marginTop: 'auto', paddingTop: 4 }}><Button kind="main" label={`See ${k.name}’s times`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: k.id } })} /></Row>
-              </View>
-            </Card>
+            <CookTile key={k.id} k={k} style={{ width: wide ? '48%' : '100%', flexGrow: 1, maxWidth: wide ? '49%' : '100%' }} />
           ))}
         </View>
-      ) : <Panel><T>No cook matches that yet. Try fewer words, another day, or a nearby state.</T></Panel>}
+      ) : <Panel><T>No cook matches that yet. Try fewer words, another day or diet, or a nearby state.</T></Panel>}
     </Page>
   )
-}
-
-/** Up to three photos side by side. Dishes without a photo wait until the cook adds one. */
-function Pictures({ dishes }: { dishes: Dish[] }) {
-  const shown = dishes.filter(d => d.photo).slice(0, 3), c = useTheme()
-  if (!shown.length) return <View style={{ padding: 16, backgroundColor: c.field }}><T soft>No photos yet</T></View>
-  return <View style={{ flexDirection: 'row', gap: 3 }}>{shown.map(d => <View key={d.id} style={{ flex: 1 }}><DishPhoto square photo={d.photo} name={d.name} /></View>)}</View>
 }

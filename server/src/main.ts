@@ -9,6 +9,8 @@ const app = await buildApp(db, {
   web: process.env.WEB_DIR ?? resolve(root, 'app/dist'),
   // In development the website can also run from the Expo dev server.
   origins: process.env.ORIGINS?.split(',') ?? (production ? [] : ['http://localhost:8081']),
+  // Practice payments pretend to charge people, so a live server never uses them.
+  practicePayments: !production,
   trustProxy: process.env.TRUST_PROXY === '1', log: true,
 })
 const port = Number(process.env.PORT ?? 3000)

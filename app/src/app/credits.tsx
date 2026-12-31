@@ -10,7 +10,7 @@ export default function Credits() {
   return (
     <Page title="Photo credits" narrow>
       <T size="title" aria-level={1}>Photo credits</T>
-      <T>These people took the food photos on the home page and on the sample cooks’ pages. Each photo was cropped and made smaller. Photos on other cooks’ pages come from the cooks themselves.</T>
+      <T>These people took the food photos on the menu. Each photo was cropped and made smaller. Photos on other cooks’ pages come from the cooks themselves.</T>
       {PHOTO_CREDITS.map(p => (
         <Stack key={p.file} gap={2}>
           <T bold>{p.dish}</T>

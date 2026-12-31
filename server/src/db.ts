@@ -65,8 +65,50 @@ CREATE INDEX photos_cook ON photos(cook_id);
 ALTER TABLE dishes ADD COLUMN photo TEXT;
 `
 
+const MENU = `
+ALTER TABLE cooks ADD COLUMN cuisines TEXT NOT NULL DEFAULT '[]';
+UPDATE cooks SET cuisines=json_array(cuisine), cuisine='' WHERE cuisine IN
+  ('Mexican','Caribbean','American','Italian','French','Greek','Middle Eastern','African','Indian','Chinese','Japanese','Korean','Thai','Vietnamese');
+ALTER TABLE booking_dishes ADD COLUMN menu TEXT;
+CREATE TABLE reviews(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, cook_id INTEGER NOT NULL REFERENCES users(id),
+  stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), body TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE INDEX reviews_cook ON reviews(cook_id);
+`
+
+const PAYMENTS = `
+CREATE TABLE pay_methods(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL REFERENCES clients(user_id) ON DELETE CASCADE, kind TEXT NOT NULL, ref TEXT NOT NULL,
+  UNIQUE(client_id, kind)) STRICT;
+CREATE TABLE payments(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  method_id INTEGER, method TEXT NOT NULL, cents INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('saved','due','paid','failed')),
+  provider_ref TEXT, tries INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE INDEX payments_due ON payments(status);
+`
+
+const MORE = `
+ALTER TABLE users ADD COLUMN alerts INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE cooks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cooks ADD COLUMN replies TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE cooks ADD COLUMN face TEXT;
+ALTER TABLE cooks ADD COLUMN diets TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE clients ADD COLUMN household TEXT;
+ALTER TABLE bookings ADD COLUMN move_slot TEXT;
+ALTER TABLE bookings ADD COLUMN move_by TEXT;
+ALTER TABLE bookings ADD COLUMN client_mailed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN cook_mailed INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE favorites(
+  client_id INTEGER NOT NULL REFERENCES clients(user_id) ON DELETE CASCADE, cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE,
+  PRIMARY KEY(client_id, cook_id)) STRICT;
+CREATE TABLE emails(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, subject TEXT NOT NULL, body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sent INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX emails_user ON emails(user_id);
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

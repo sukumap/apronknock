@@ -1,8 +1,15 @@
 export { PHOTO_CREDITS } from './credits.ts'
+export { CUISINES, MENU, menuPhoto } from './menu.ts'
+export type { MenuDish } from './menu.ts'
+import type { MenuDish } from './menu.ts'
+export * from './payments.ts'
+import type { PayMode, Payment } from './payments.ts'
 /** Rules and types used by the server, the website and the phone apps. */
 
 /** The name people see. The phone apps also read it from app/app.json. */
 export const APP_NAME = 'ApronKnock'
+/** Where people can write to the team. The contact page says there is no address yet while this is empty. */
+export const CONTACT_EMAIL: string = ''
 
 export type Role = 'client' | 'cook'
 export type AnyRole = Role | 'admin'
@@ -18,6 +25,9 @@ export const START_HOURS = [9, 13, 17] as const
 export const DAYS_AHEAD = 14
 /** How many times a client may offer in one request. */
 export const MAX_OFFERS = 3
+/** How many dishes a client may pick before sending a request, and how many one visit can have. */
+export const MAX_PICKS = 6
+export const MAX_DISHES = 12
 /** "Eat by" is this many days after the visit. */
 export const KEEP_DAYS = 2
 /** A background check has to be repeated after this long. */
@@ -38,6 +48,11 @@ export const BASE_UTENSILS: { name: string; owner: Role; touchesFood?: boolean }
 
 /** The nine major US food allergens (FDA). */
 export const ALLERGENS = ['Milk', 'Eggs', 'Fish', 'Shellfish', 'Tree nuts', 'Peanuts', 'Wheat', 'Soy', 'Sesame'] as const
+
+/** Diets a cook can say they cook for. This is the cook's own word, and nobody checks it. */
+export const DIETS = ['Vegetarian', 'Vegan', 'Halal', 'Kosher', 'Gluten-free', 'Dairy-free', 'Low-salt'] as const
+/** How many ready-made answers a cook can save. */
+export const MAX_REPLIES = 10
 
 export type CheckStage = 'before' | 'arrival' | 'finish'
 export const CHECKLIST: { key: string; who: Role; stage: CheckStage; text: string }[] = [
@@ -115,12 +130,20 @@ export const dollars = (cents: number) => `$${cents % 100 ? (cents / 100).toFixe
 export interface Dish { id: number; name: string; photo: string | null; ingredients: string[]; utensils: string[] }
 
 export interface CookCard {
-  id: number; name: string; city: string; state: string; cuisine: string; bio: string
-  rateCents: number; years: number; travel: string; dishes: Dish[]; nextOpen: Slot | null
+  id: number; name: string; city: string; state: string; cuisines: string[]; bio: string
+  rateCents: number; years: number; travel: string; nextOpen: Slot | null
+  /** Up to three dishes to show on the card, and how many the full menu has. */
+  sample: MenuDish[]; dishCount: number
+  rating: Rating | null
+  /** The id of the cook's own picture, and the diets they cook for. */
+  face: string | null; diets: string[]
   /** The month and year the check finished, never what it contained. */
   checkedOn: string | null; foodCertificate: boolean
 }
-export interface CookPage extends CookCard { zone: string; dates: string[]; open: Slot[] }
+/** Null until the first review. Only clients whose visit is finished can review a cook. */
+export interface Rating { stars: number; count: number }
+export interface Review { stars: number; body: string; by: string; at: string }
+export interface CookPage extends CookCard { /** Taking a break. Nobody can send a new request. */ paused: boolean; zone: string; dates: string[]; open: Slot[]; menu: MenuDish[]; reviews: Review[] }
 
 export type CheckStatus = 'none' | 'ordered' | 'clear' | 'review' | 'notice_sent' | 'rejected'
 export interface Screening {
@@ -134,15 +157,20 @@ export interface Screening {
   listed: boolean
 }
 export interface ClientProfile { street: string; city: string; state: string; zip: string; entryNotes: string }
+/** Saved only when the client asks for it, and confirmed again with each request. */
+export interface Household { people: number; noAllergies: boolean; allergens: string[]; avoid: string }
 export interface CookProfile {
-  city: string; state: string; zone: string; cuisine: string; bio: string; rateCents: number; years: number; travel: string
+  face: string | null; diets: string[]; paused: boolean; replies: string[]
+  city: string; state: string; zone: string; bio: string; rateCents: number; years: number; travel: string
+  /** Cuisines from the shared menu, and one more in the cook's own words. */
+  cuisines: string[]; cuisine: string; menu: MenuDish[]
   dishes: Dish[]; screening: Screening
 }
-export interface Me { id: number; role: AnyRole; name: string; email: string; client?: ClientProfile; cook?: CookProfile }
+export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
 
 export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
-export interface BookingDish { id: number; name: string; photo: string | null; servings: number; by: Role; agreed: boolean }
+export interface BookingDish { id: number; /** Its key on the cook's menu, or null when someone typed it in. */ key: string | null; name: string; photo: string | null; servings: number; by: Role; agreed: boolean }
 export type ItemState = '' | 'have' | 'swapped' | 'missing'
 export interface Item { id: number; kind: 'ingredient' | 'utensil'; name: string; qty: string; owner: Role; locked: boolean; state: ItemState }
 export interface Message { id: number; by: Role | null; body: string; at: string }
@@ -160,7 +188,13 @@ export interface Booking extends BookingSummary {
   /** Goes up whenever dishes or items change. Agreeing and booking must quote the version on screen. */
   terms: number
   checks: string[]; messages: Message[]
-  /** Times the cook could suggest instead. Only sent to the cook. */
+  review: { stars: number; body: string } | null
+  /** What the client pays in total. */
+  totalCents: number
+  payMode: PayMode; payment: Payment | null
+  /** A new time someone suggested for a visit that already has one. */
+  move: { slot: Slot; by: Role } | null
+  /** The cook's open times: for the cook to suggest instead, or for either person to move the visit. */
   alternatives: Slot[]
 }
 
@@ -169,8 +203,9 @@ export interface Booking extends BookingSummary {
 export type Step = 'time' | 'dishes' | 'supplies' | 'book'
 export interface Turn { who: Role; text: string; step: Step }
 export function turnOf(b: {
-  status: BookingStatus; dishes: { by: Role; agreed: boolean }[]; agreed: Record<Role, boolean>
+  status: BookingStatus; dishes: { by: Role; agreed: boolean }[]; agreed: Record<Role, boolean>; move?: { by: Role } | null
 }): Turn | null {
+  if (b.move && (b.status === 'planning' || b.status === 'booked')) return { who: other(b.move.by), text: 'Answer the new time', step: 'time' }
   if (b.status === 'requested') return { who: 'cook', text: 'Choose one of the times', step: 'time' }
   if (b.status === 'countered') return { who: 'client', text: 'Answer the suggested time', step: 'time' }
   if (b.status !== 'planning') return null
