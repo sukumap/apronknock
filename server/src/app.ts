@@ -4,6 +4,8 @@ import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
 import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { ALLERGENS, CUISINES, DIETS, MAX_PICKS, MAX_REPLIES, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
@@ -16,6 +18,7 @@ import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
 import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
+import { cardFor, withCard } from './share.ts'
 
 const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
 const int = (min: number, max: number) => ({ type: 'integer', minimum: min, maximum: max })
@@ -42,6 +45,8 @@ export interface Options {
   practicePayments?: boolean
   /** Leave out to keep emails in a list on the account page instead of sending them. */
   mailer?: Mailer
+  /** The website's address, for the pictures in shared links. Left out, it is the address the visitor used. */
+  publicUrl?: string
   log?: boolean
 }
 
@@ -128,6 +133,7 @@ export async function buildApp(db: Db, o: Options = {}) {
       db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='' WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
       db.run('DELETE FROM sessions WHERE user_id=?', u.id)
       db.run('DELETE FROM emails WHERE user_id=?', u.id)
+      db.run('DELETE FROM waitlist WHERE email=?', u.email)
       db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, allergens='[]', avoid='' WHERE client_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE reviews SET body='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
@@ -233,6 +239,16 @@ export async function buildApp(db: Db, o: Options = {}) {
     return c
   })
 
+  /* ---------- waiting for cooks in a new area ---------- */
+  // The answer is always the same, so nobody can find out who is on the list.
+  app.post('/api/waitlist', { ...strict, ...body({ email, city: str(80, 2), state: oneOf(Object.keys(STATES)) }) }, async q => {
+    const b = q.body as { email: string; city: string; state: string }
+    must(b.city.trim().length > 1, 'Fill in your town.')
+    db.run('INSERT INTO waitlist(email,city,state) VALUES(?1,?2,?3) ON CONFLICT(email) DO UPDATE SET city=?2, state=?3', b.email.toLowerCase(), b.city.trim(), b.state)
+    return { ok: true }
+  })
+  app.post('/api/waitlist/leave', { ...strict, ...body({ email }) }, async q => { db.run('DELETE FROM waitlist WHERE email=?', (q.body as { email: string }).email.toLowerCase()); return { ok: true } })
+
   /* ---------- visits ---------- */
   app.get('/api/bookings', async q => { const u = user(q, 'client', 'cook'); return list(db, u.id, u.role) })
   app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' } }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
@@ -296,12 +312,16 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/admin/reports/:id/resolve', { schema: { params } }, async q => { user(q, 'admin'); db.run('UPDATE reports SET resolved=1 WHERE id=?', idOf(q)); return { ok: true } })
 
+  app.get('/api/admin/waitlist', async q => { user(q, 'admin'); return db.all('SELECT id, email, city, state, at FROM waitlist ORDER BY state, city COLLATE NOCASE, id') })
+  app.post('/api/admin/waitlist/:id/remove', { schema: { params } }, async q => { user(q, 'admin'); db.run('DELETE FROM waitlist WHERE id=?', idOf(q)); return { ok: true } })
+
   /* ---------- the website ---------- */
   const site = !!o.web && existsSync(o.web)
-  if (site) await app.register(fastifyStatic, { root: o.web!, wildcard: false, setHeaders: (r, path) => { r.header('Cache-Control', /[/\\]_expo[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache') } })
-  app.setNotFoundHandler((q: FastifyRequest, r: FastifyReply) => {
+  if (site) await app.register(fastifyStatic, { root: o.web!, wildcard: false, index: false, setHeaders: (r, path) => { r.header('Cache-Control', /[/\\]_expo[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache') } })
+  app.setNotFoundHandler(async (q: FastifyRequest, r: FastifyReply) => {
     if (!site || q.method !== 'GET' || q.url.startsWith('/api') || /\.\w+$/.test(q.url.split('?')[0]!)) return r.code(404).send({ error: 'Not found.' })
-    return r.header('Cache-Control', 'no-cache').sendFile('index.html')
+    const path = q.url.split('?')[0]!, base = (o.publicUrl ?? `${q.protocol}://${q.host}`).replace(/\/$/, '')
+    return r.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(withCard(await readFile(join(o.web!, 'index.html'), 'utf8'), cardFor(db, path), base, path))
   })
   return app
 }

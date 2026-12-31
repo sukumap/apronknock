@@ -11,6 +11,7 @@ const app = await buildApp(db, {
   origins: process.env.ORIGINS?.split(',') ?? (production ? [] : ['http://localhost:8081']),
   // Practice payments pretend to charge people, so a live server never uses them.
   practicePayments: !production,
+  publicUrl: process.env.PUBLIC_URL,
   trustProxy: process.env.TRUST_PROXY === '1', log: true,
 })
 const port = Number(process.env.PORT ?? 3000)

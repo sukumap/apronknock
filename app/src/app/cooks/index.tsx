@@ -1,6 +1,6 @@
 import { CUISINES, DIETS, bookableDates, shortDate } from '@cook/shared'
 import type { CookCard } from '@cook/shared'
-import { useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { CookTile } from '../../components/CookTile'
@@ -22,7 +22,7 @@ type Sort = keyof typeof SORTS
 const useSlow = (v: string) => { const [d, setD] = useState(v); useEffect(() => { const t = setTimeout(() => setD(v), 300); return () => clearTimeout(t) }, [v]); return d }
 
 export default function Cooks() {
-  const { me } = useSession(), wide = useWide(700)
+  const { me } = useSession(), go = useRouter(), wide = useWide(700)
   const [q, setQ] = useState(''), [state, setState] = useState<string | null>(null), [date, setDate] = useState(''), { cuisine: first } = useLocalSearchParams<{ cuisine?: string }>(), [cuisine, setCuisine] = useState(first ?? ''), [sort, setSort] = useState<Sort>('rating'), [diets, setDiets] = useState<string[]>([]), [mine, setMine] = useState(false)
   const place = state ?? me?.client?.state ?? '', dates = useMemo(() => bookableDates(Intl.DateTimeFormat().resolvedOptions().timeZone), [])
   const text = useSlow(q.trim())
@@ -68,6 +68,7 @@ export default function Cooks() {
           ))}
         </View>
       ) : <Panel><T>No cook matches that yet. Try fewer words, another day or diet, or a nearby state.</T></Panel>}
+      {data ? <Panel><T bold>No cook near you?</T><T>Leave your email, and we will write when there are cooks in your area.</T><Row><Button label="Join the waitlist" onPress={() => go.push({ pathname: '/waitlist', params: isState(place) ? { state: place } : {} })} /></Row></Panel> : null}
     </Page>
   )
 }

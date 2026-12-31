@@ -32,11 +32,11 @@ export function PayMethods({ data, put, value, onChange }: Props) {
             <T bold>{m.label}</T><Button kind="quiet" label="Remove" hint={`Remove ${m.label}`} disabled={a.busy} onPress={() => void a.run(async () => put(await api<Payments>('POST', `/me/payments/methods/${m.id}/remove`)))} />
           </View>)
       })}</View> : null}
-      {open ? <Stack gap={9}>
+      {open ? <View role="group" aria-label="Add a way to pay" style={{ gap: 9 }}>
         <T bold>Add a way to pay</T>
-        {left.map(k => <Pressable key={k.kind} role="button" aria-label={`Add ${k.label}`} disabled={a.busy} onPress={() => add(k.kind)} style={({ pressed }) => ({ borderWidth: 1.5, borderRadius: 12, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 10, opacity: pressed ? 0.7 : 1 })}><T bold>{k.label}</T><T soft size="small">{k.about}</T></Pressable>)}
+        {left.map(k => <Pressable key={k.kind} role="button" disabled={a.busy} onPress={() => add(k.kind)} style={({ pressed }) => ({ borderWidth: 1.5, borderRadius: 12, borderColor: c.line, paddingHorizontal: 14, paddingVertical: 10, opacity: pressed ? 0.7 : 1 })}><T bold>{k.label}</T><T soft size="small">{k.about}</T></Pressable>)}
         {data.methods.length ? <Row><Button kind="quiet" label="Never mind" onPress={() => setAdding(false)} /></Row> : null}
-      </Stack> : left.length ? <Row><Button label="Add another way to pay" onPress={() => setAdding(true)} /></Row> : null}
+      </View> : left.length ? <Row><Button label="Add another way to pay" onPress={() => setAdding(true)} /></Row> : null}
       <Problem text={a.error} />
     </Stack>
   )

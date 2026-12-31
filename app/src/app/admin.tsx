@@ -8,27 +8,41 @@ import { useAction, useLoad } from '../lib/hooks'
 import { useSession } from '../lib/session'
 
 interface Entry { id: number; name: string; email: string; cook: CookProfile }
+interface Waiter { id: number; email: string; city: string; state: string; at: string }
 interface Report { id: number; bookingId: number; body: string; name: string; role: string; email: string; resolved: boolean }
 const CHECKS: { value: CheckStatus; label: string }[] = [
   { value: 'none', label: 'Not ordered' }, { value: 'ordered', label: 'Ordered' }, { value: 'clear', label: 'Clear' }, { value: 'review', label: 'Needs review' }, { value: 'notice_sent', label: 'First notice sent' }, { value: 'rejected', label: 'Not approved' },
 ]
 export default function Admin() {
-  const { me } = useSession(), on = me?.role === 'admin', [tab, setTab] = useState<'cooks' | 'reports'>('cooks')
-  const cooks = useLoad<Entry[]>(on ? '/admin/cooks' : null, 30_000), reports = useLoad<Report[]>(on ? '/admin/reports' : null, 30_000), a = useAction()
+  const { me } = useSession(), on = me?.role === 'admin', [tab, setTab] = useState<'cooks' | 'reports' | 'waitlist'>('cooks')
+  const cooks = useLoad<Entry[]>(on ? '/admin/cooks' : null, 30_000), reports = useLoad<Report[]>(on ? '/admin/reports' : null, 30_000), list = useLoad<Waiter[]>(on ? '/admin/waitlist' : null, 30_000), a = useAction()
   const waiting = reports.data?.filter(r => !r.resolved).length ?? 0
   return (
     <Page title="Team" role="admin">
       <T size="title">Team</T>
-      <Choices label="Show" value={tab} onChange={setTab} options={[{ value: 'cooks', label: 'Cooks' }, { value: 'reports', label: waiting ? `Reports (${waiting})` : 'Reports' }]} />
+      <Choices label="Show" value={tab} onChange={setTab} options={[{ value: 'cooks', label: 'Cooks' }, { value: 'reports', label: waiting ? `Reports (${waiting})` : 'Reports' }, { value: 'waitlist', label: list.data?.length ? `Waitlist (${list.data.length})` : 'Waitlist' }]} />
       <Problem text={a.error} />
       {tab === 'cooks' ? !cooks.data ? <Waiting error={cooks.error} retry={cooks.load} /> : <>
         <Panel><T>Order each check in the screening company’s dashboard and record only the outcome here. Never paste a report or a Social Security number into this app.</T></Panel>
         {cooks.data.map(k => <CookCard key={k.id} k={k} busy={a.busy} save={more => void a.run(async () => { await api('PATCH', `/admin/cooks/${k.id}`, more); await cooks.load() })} />)}
-      </> : !reports.data ? <Waiting error={reports.error} retry={reports.load} /> : reports.data.length ? reports.data.map(r => (
+      </> : tab === 'waitlist' ? !list.data ? <Waiting error={list.error} retry={list.load} /> : <Waitlist list={list.data} busy={a.busy} remove={id => void a.run(async () => { await api('POST', `/admin/waitlist/${id}/remove`); await list.load() })} />
+        : !reports.data ? <Waiting error={reports.error} retry={reports.load} /> : reports.data.length ? reports.data.map(r => (
         <Card key={r.id}><T bold>{r.name}, {r.role}, visit {r.bookingId}</T><T soft>{r.email}</T><T>{r.body}</T>{r.resolved ? <T soft>Dealt with</T> : <Row><Button busy={a.busy} label="Mark as dealt with" onPress={() => void a.run(async () => { await api('POST', `/admin/reports/${r.id}/resolve`); await reports.load() })} /></Row>}</Card>
       )) : <T>No reports.</T>}
     </Page>
   )
+}
+/** The places with the most people first, because that is where to look for cooks next. */
+function Waitlist({ list, busy, remove }: { list: Waiter[]; busy: boolean; remove(id: number): void }) {
+  const states = Object.entries(Object.groupBy(list, w => w.state)).map(([state, people]) => ({ state, people: people! })).sort((a, b) => b.people.length - a.people.length)
+  if (!list.length) return <T>Nobody is waiting yet. People can leave their email when there are no cooks near them.</T>
+  return <>
+    <Panel><T>Write to these people when cooks start in their area. They agreed to that and nothing else, so don’t send them other emails.</T></Panel>
+    {states.map(({ state, people }) => <Card key={state}>
+      <T size="heading">{state}: {people.length} {people.length === 1 ? 'person' : 'people'}</T>
+      {people.map(w => <Row key={w.id} style={{ justifyContent: 'space-between' }}><T style={{ flexShrink: 1 }}>{w.city}, {w.email}</T><Button small kind="quiet" disabled={busy} label="Remove" hint={`Remove ${w.email}`} onPress={() => remove(w.id)} /></Row>)}
+    </Card>)}
+  </>
 }
 function CookCard({ k, busy, save }: { k: Entry; busy: boolean; save(more: object): void }) {
   const s = k.cook.screening, [open, setOpen] = useState(!s.listed)

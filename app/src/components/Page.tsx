@@ -1,9 +1,10 @@
 import { APP_NAME } from '@cook/shared'
 import type { AnyRole } from '@cook/shared'
-import { Link, Redirect, usePathname } from 'expo-router'
+import { Link, Redirect, useFocusEffect, usePathname } from 'expo-router'
 import type { Href } from 'expo-router'
 import Head from 'expo-router/head'
-import type { ReactNode } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import type { ComponentRef, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSession } from '../lib/session'
@@ -26,7 +27,7 @@ function Nav({ bottom }: { bottom?: boolean }) {
         return (
           <Link key={l.label} href={l.href} asChild>
             <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? c.saffron : 'transparent' }])}>
-              <T bold size={bottom ? 'small' : 'body'} color={bottom ? c.ink : '#fff'} numberOfLines={1}>{l.label}</T>
+              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={bottom ? c.ink : '#fff'} numberOfLines={1}>{l.label}</T>
             </Pressable>
           </Link>
         )
@@ -41,16 +42,39 @@ const Footer = () => {
   return <View role="contentinfo" style={{ borderTopWidth: 1.5, borderColor: c.line, marginTop: 26, paddingTop: 8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 24 }}>{FOOT.map(l => <Link key={l.label} href={l.href} asChild><Pressable role="link" style={{ minHeight: 44, justifyContent: 'center' }}><T soft size="small" style={{ textDecorationLine: 'underline' }}>{l.label}</T></Pressable></Link>)}</View>
 }
 
+let opened = false
+/**
+ * On the website, a new screen leaves the keyboard and the screen reader on the link of the old one.
+ * This moves them to the new content, so its title is read out. The first screen is left to the browser.
+ */
+function useMainFocus() {
+  const main = useRef<ComponentRef<typeof ScrollView>>(null)
+  const go = useCallback(() => { (main.current?.getScrollableNode() as HTMLElement | undefined)?.focus({ preventScroll: true }) }, [])
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'web') return
+    if (!opened) { opened = true; return }
+    const timer = setTimeout(() => { const on = document.activeElement; if (!on || on === document.body || !on.checkVisibility()) go() }, 60)
+    return () => clearTimeout(timer)
+  }, [go]))
+  return { main, go }
+}
+/** The first stop for the Tab key. It shows only while it has the focus. */
+function Skip({ go }: { go(): void }) {
+  const [on, setOn] = useState(false), c = useTheme()
+  return <Pressable role="button" onPress={go} onFocus={() => setOn(true)} onBlur={() => setOn(false)} style={{ position: 'absolute', zIndex: 9, left: 12, top: on ? 6 : -200, backgroundColor: c.saffron, borderRadius: 10, padding: 11 }}><T bold color={c.onSaffron}>Skip to the content</T></Pressable>
+}
+
 interface Props { title: string; children: ReactNode; full?: ReactNode; foot?: ReactNode; narrow?: boolean; /** Leaves out the links at the end. */ bare?: boolean; role?: AnyRole | AnyRole[] }
 /** Every screen: the bar at the top, the links, and the content. `role` limits who can open it. */
 export function Page({ title, children, full, foot, narrow, bare, role }: Props) {
-  const c = useTheme(), wide = useWide(), edge = useSafeAreaInsets(), { me, ready } = useSession()
+  const c = useTheme(), wide = useWide(), edge = useSafeAreaInsets(), { me, ready } = useSession(), { main, go } = useMainFocus()
   const roles = role ? [role].flat() : null
   if (roles && ready && !me) return <Redirect href="/login" />
   if (roles && me && !roles.includes(me.role)) return <Redirect href="/" />
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {Platform.OS === 'web' ? <Head><title>{`${title} | ${APP_NAME}`}</title></Head> : null}
+      {Platform.OS === 'web' ? <Skip go={go} /> : null}
       <View role="banner" style={{ backgroundColor: AUBERGINE, paddingTop: edge.top }}>
         <View style={s.bar}>
           <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color="#fff" style={{ fontSize: 18 }}>{APP_NAME}</T></Pressable></Link>
@@ -58,7 +82,7 @@ export function Page({ title, children, full, foot, narrow, bare, role }: Props)
         </View>
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView role="main" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+        <ScrollView ref={main} role="main" {...(Platform.OS === 'web' ? { 'aria-label': title, tabIndex: -1, style: { outlineStyle: 'none' } as object } : {})} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           {full}
           <View style={[s.content, narrow && { maxWidth: 560 }]}>{roles && !me ? <Waiting error="" retry={() => {}} /> : children}{bare ? null : <Footer />}</View>
         </ScrollView>

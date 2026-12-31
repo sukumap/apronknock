@@ -14,7 +14,7 @@ import { Button, Card, Row, T } from './ui'
 export function CookTile({ k, style }: { k: CookCard; style?: StyleProp<ViewStyle> }) {
   const go = useRouter()
   return (
-    <Card style={[{ padding: 0, overflow: 'hidden', gap: 0 }, style]}>
+    <Card role="listitem" style={[{ padding: 0, overflow: 'hidden', gap: 0 }, style]}>
       <Pictures dishes={k.sample} />
       <View style={{ padding: 16, gap: 8, flex: 1 }}>
         <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}><Face id={k.face} name={k.name} /><View style={{ flex: 1 }}><T size="heading">{k.name}</T><RatingLine rating={k.rating} /></View></View>

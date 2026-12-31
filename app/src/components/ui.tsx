@@ -8,7 +8,7 @@ type Size = 'hero' | 'title' | 'heading' | 'body' | 'small'
 const SIZES = { hero: [44, 46], title: [30, 34], heading: [20, 25], body: [16, 24], small: [14, 20] } as const
 export function T({ size = 'body', bold, soft, bad, color, style, ...p }: TextProps & { size?: Size; bold?: boolean; soft?: boolean; bad?: boolean; color?: string }) {
   const c = useTheme(), head = size === 'hero' || size === 'title' || size === 'heading', [fontSize, lineHeight] = SIZES[size]
-  return <Text {...(head ? { role: 'heading' as const, 'aria-level': size === 'heading' ? 2 : 1 } : {})} {...p}
+  return <Text {...(head && !p.role?.match(/none|presentation/) ? { role: 'heading' as const, 'aria-level': size === 'heading' ? 2 : 1 } : {})} {...p}
     style={[{ fontSize, lineHeight, fontFamily: head ? font.head : bold ? font.medium : font.body, color: color ?? (bad ? c.bad : soft ? c.soft : c.ink) }, style]} />
 }
 
@@ -18,7 +18,7 @@ export function Button({ label, onPress, kind = 'plain', busy, disabled, hint, o
   const c = useTheme(), [focus, setFocus] = useState(false)
   const filled = kind === 'main' || on
   return (
-    <Pressable role="button" aria-label={hint ?? label} aria-disabled={!!(disabled || busy)} {...(on === undefined ? {} : { 'aria-pressed': on, accessibilityState: { selected: on } })}
+    <Pressable role="button" aria-label={nameOf(label, hint)} aria-disabled={!!(disabled || busy)} {...(on === undefined ? {} : { 'aria-pressed': on, accessibilityState: { selected: on } })}
       disabled={disabled || busy} onPress={onPress} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
       style={({ pressed }) => [s.button, small && s.small, {
         backgroundColor: filled ? c.act : kind === 'quiet' ? 'transparent' : c.card, borderColor: filled ? c.act : kind === 'quiet' ? 'transparent' : kind === 'bad' ? c.bad : c.line,
@@ -28,6 +28,8 @@ export function Button({ label, onPress, kind = 'plain', busy, disabled, hint, o
     </Pressable>
   )
 }
+/** What a screen reader says. It has to contain the words on the button, or voice control can’t find it. */
+const nameOf = (label: string, hint?: string) => { const w = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim(); return !hint ? label : w(hint).includes(w(label)) ? hint : `${label}, ${hint}` }
 const ring = (color: string): ViewStyle => (Platform.OS === 'web' ? { outlineWidth: 3, outlineStyle: 'solid', outlineColor: color, outlineOffset: 2 } : {})
 
 export function Field({ label, hideLabel, help, box, style, ...p }: TextInputProps & { label: string; hideLabel?: boolean; help?: string; box?: StyleProp<ViewStyle> }) {
@@ -73,9 +75,9 @@ export function Tick({ label, on, onPress, disabled }: { label: string; on: bool
   )
 }
 
-export const Card = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => {
+export const Card = ({ children, style, role }: { children: ReactNode; style?: StyleProp<ViewStyle>; role?: 'listitem' }) => {
   const c = useTheme()
-  return <View style={[s.card, { borderColor: c.line, backgroundColor: c.card }, style]}>{children}</View>
+  return <View role={role} style={[s.card, { borderColor: c.line, backgroundColor: c.card }, style]}>{children}</View>
 }
 export const Panel = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[s.panel, { backgroundColor: useTheme().field }, style]}>{children}</View>
 export const Row = ({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) => <View style={[s.row, style]}>{children}</View>

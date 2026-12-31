@@ -17,7 +17,7 @@ export function Chat({ b, act, busy, wide }: StepProps & { wide: boolean }) {
   return (
     <View role="region" aria-label={`Messages with ${b.with}`} style={[{ borderWidth: 1.5, borderColor: c.line, borderRadius: 16, backgroundColor: c.card, overflow: 'hidden' }, wide && { flex: 1 }]}>
       <T size="heading" style={{ padding: 14, borderBottomWidth: 1.5, borderColor: c.line }}>Messages</T>
-      <ScrollView ref={log} nestedScrollEnabled style={{ height: wide ? 400 : Math.max(200, height - 540) }} contentContainerStyle={{ padding: 14, gap: 8 }}
+      <ScrollView ref={log} role="log" aria-label="Messages" aria-live="polite" tabIndex={0} nestedScrollEnabled style={{ height: wide ? 400 : Math.max(200, height - 540) }} contentContainerStyle={{ padding: 14, gap: 8 }}
         onContentSizeChange={() => log.current?.scrollToEnd({ animated: false })}>
         {b.messages.map(m => m.by
           ? <View key={m.id} style={{ alignSelf: m.by === b.role ? 'flex-end' : 'flex-start', maxWidth: '85%', borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, backgroundColor: m.by === b.role ? c.mine : c.field }}>

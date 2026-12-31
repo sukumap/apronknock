@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import { CHECKLIST, MENU, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
@@ -472,4 +475,36 @@ test('emails go to the other person, without the message text, and not one for e
   down = false
   await sendWaiting(db, mailer); await sendWaiting(db, mailer)
   assert.deepEqual(sent, ['rosa@example.com', 'rosa@example.com'])
+})
+
+test('a shared cook page has a photo and a description, and a hidden cook gives nothing away', async () => {
+  const web = mkdtempSync(join(tmpdir(), 'web-'))
+  writeFileSync(join(web, 'index.html'), '<head><title>x</title></head>')
+  const site = await buildApp(db, { web, publicUrl: 'https://cook.example/' }), id = (await rosa()).id
+  const html = async (url: string) => (await site.inject({ method: 'GET', url })).body
+  const page = await html(`/cooks/${id}?again=1`)
+  assert.match(page, /<title>Rosa M\., Mexican and Caribbean cook in Troy, MI/)
+  assert.match(page, /og:description" content="4\.7 out of 5 stars from 3 reviews\. Tacos/)
+  const image = page.match(/og:image" content="https:\/\/cook\.example(\/api\/photos\/[\w-]+)"/)![1]!
+  assert.equal((await site.inject({ method: 'GET', url: image })).headers['content-type'], 'image/jpeg')
+  db.run('UPDATE cooks SET bio=? WHERE user_id=?', `"><script>$'`, id)
+  assert.ok(!(await html(`/cooks/${id}`)).includes('<script>'))
+  db.run('UPDATE cooks SET suspended=1 WHERE user_id=?', id)
+  assert.ok(!(await html(`/cooks/${id}`)).includes('Rosa'))
+  assert.match(await html('/'), /og:image" content="https:\/\/cook\.example\/share\.jpg"/)
+  await site.close()
+})
+
+test('the waitlist keeps one line for each email, and only the team can read it', async () => {
+  const me = { email: 'Ann@Example.com', city: 'Boise', state: 'ID' }
+  await ok(null, 'POST', '/waitlist', me)
+  await ok(null, 'POST', '/waitlist', { ...me, city: 'Nampa' })
+  await ok(null, 'POST', '/waitlist', { email: 'sam@example.com', city: 'Boise', state: 'ID' })
+  await fails(400, null, 'POST', '/waitlist', { ...me, state: 'XX' })
+  await fails(403, 'sam', 'GET', '/admin/waitlist')
+  const list = await ok('team', 'GET', '/admin/waitlist')
+  assert.deepEqual(list.map((w: any) => [w.email, w.city]), [['sam@example.com', 'Boise'], ['ann@example.com', 'Nampa']])
+  await ok('sam', 'POST', '/me/delete', { password: DEMO_PASSWORD })
+  await ok(null, 'POST', '/waitlist/leave', { email: 'ann@example.com' })
+  assert.equal((await ok('team', 'GET', '/admin/waitlist')).length, 0)
 })

@@ -72,6 +72,7 @@ These need a decision, an account or a lawyer, so they are not in this version:
 - **Email alerts.** They work in practice mode: the Account page lists what would have been sent. To send them for real, choose an email company, get a domain for the sending address, pass a `mailer` (see `server/src/email.ts`) to the app in `server/src/main.ts`, and set `PUBLIC_URL` to the address of the website so that the links work. US rules for commercial email also need a postal address if you ever send promotions.
 - **Phone alerts and "forgot password".** Neither exists yet.
 - **Contact address.** Put it in `CONTACT_EMAIL` in `shared/index.ts`. Until then the Contact page says there isn't one yet.
+- **The waitlist.** People without a cook nearby can leave their email. The team page lists them by state. Nothing is sent by itself, so write to them when cooks start there.
 - **Privacy policy and terms.** `app/src/app/privacy.tsx` and `terms.tsx` are drafts that say how the app works. A lawyer has to replace them. Both app stores ask for a privacy policy.
 - **Food licence and insurance questions** for each state where you launch.
 
@@ -84,6 +85,7 @@ Run one copy of the server behind HTTPS, with a disk that is backed up:
 | `NODE_ENV=production` | Turns off development access and blocks the sample accounts |
 | `PORT` | Defaults to 3000 |
 | `DATABASE` | Path of the database file. Defaults to `data/app.db` |
+| `PUBLIC_URL` | The address of the website, such as `https://example.com`. Links in emails and the pictures in shared links use it |
 | `TRUST_PROXY=1` | Set this only when a proxy you control is in front |
 
 Create the first team account with `ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run admin`. Never run `npm run seed` there.

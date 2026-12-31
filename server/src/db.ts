@@ -107,8 +107,13 @@ CREATE TABLE emails(
 CREATE INDEX emails_user ON emails(user_id);
 `
 
+const WAITLIST = `
+CREATE TABLE waitlist(
+  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, city TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array
