@@ -33,6 +33,8 @@ test('a client and a cook go from first request to a booked visit', async ({ bro
   await shot(client, 'cooks')
   await button(client, 'See Rosa M.’s menu').click()
 
+  // Wait for the cook's page, because Find a cook has a button with the same name.
+  await expect(client.getByRole('heading', { name: 'Which times suit you?' })).toBeVisible()
   await client.getByRole('button', { name: 'Caribbean', exact: true }).filter({ visible: true }).last().click()
   await client.getByRole('checkbox', { name: 'Pick Jerk chicken' }).click()
   await expect(client.getByText('Dishes you picked')).toBeVisible()
