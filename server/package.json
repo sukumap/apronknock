@@ -1,0 +1,25 @@
+{
+  "name": "@cook/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
+    "seed": "node --disable-warning=ExperimentalWarning src/seed.ts",
+    "admin": "node --disable-warning=ExperimentalWarning src/make-admin.ts",
+    "typecheck": "tsc -p .",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@cook/shared": "*",
+    "@fastify/cors": "^11.0.0",
+    "@fastify/rate-limit": "^10.0.0",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~6.0.3"
+  }
+}

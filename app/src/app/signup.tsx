@@ -1,0 +1,37 @@
+import type { Me, Role } from '@cook/shared'
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router'
+import { useState } from 'react'
+import { View } from 'react-native'
+import { Page } from '../components/Page'
+import { StateField, isState } from '../components/StateField'
+import { Button, Choices, Field, Problem, Row, T } from '../components/ui'
+import { api } from '../lib/api'
+import { useAction } from '../lib/hooks'
+import { useSession } from '../lib/session'
+
+export default function Signup() {
+  const { as, cook } = useLocalSearchParams<{ as?: string; cook?: string }>(), { me, enter } = useSession(), go = useRouter(), a = useAction()
+  const [role, setRole] = useState<Role>(as === 'cook' ? 'cook' : 'client')
+  const [f, setF] = useState({ name: '', email: '', password: '', city: '', state: '' })
+  const set = (k: keyof typeof f) => (v: string) => setF(x => ({ ...x, [k]: v }))
+  if (me) return <Redirect href={me.role === 'cook' ? '/approval' : cook ? { pathname: '/cooks/[id]', params: { id: cook } } : '/'} />
+  const submit = () => void a.run(async () => enter(await api<{ token: string; me: Me }>('POST', '/signup', { ...f, email: f.email.trim(), role })))
+  return (
+    <Page title="Create an account" narrow>
+      <T size="title">Create an account</T>
+      <Choices label="Account type" value={role} onChange={setRole} options={[{ value: 'client', label: 'I need a cook' }, { value: 'cook', label: 'I am a cook' }]} />
+      <Field label={role === 'cook' ? 'Full legal name' : 'Full name'} value={f.name} onChangeText={set('name')} autoComplete="name" help="Other people see your first name and last initial." />
+      <Field label="Email" value={f.email} onChangeText={set('email')} inputMode="email" autoCapitalize="none" autoComplete="email" autoCorrect={false} />
+      <Field label="Password" value={f.password} onChangeText={set('password')} secureTextEntry autoComplete="new-password" help="At least 10 characters." />
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Field label="Town" value={f.city} onChangeText={set('city')} box={{ flex: 1 }} />
+        <StateField value={f.state} onChange={set('state')} />
+      </View>
+      <Problem text={a.error} />
+      <Row>
+        <Button label="Create account" kind="main" busy={a.busy} onPress={submit} disabled={f.name.trim().length < 2 || !f.email || f.password.length < 10 || f.city.trim().length < 2 || !isState(f.state)} />
+        <Button label="Sign in instead" kind="quiet" onPress={() => go.push('/login')} />
+      </Row>
+    </Page>
+  )
+}

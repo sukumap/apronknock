@@ -1,0 +1,89 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+const SCHEMA = `
+CREATE TABLE users(
+  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, pass TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('client','cook','admin')), name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE clients(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, street TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT '', zip TEXT NOT NULL DEFAULT '', entry_notes TEXT NOT NULL DEFAULT '') STRICT;
+CREATE TABLE cooks(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  city TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '', zone TEXT NOT NULL DEFAULT 'America/New_York',
+  cuisine TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', rate_cents INTEGER NOT NULL DEFAULT 0,
+  years INTEGER NOT NULL DEFAULT 0, travel TEXT NOT NULL DEFAULT '',
+  cert_issuer TEXT NOT NULL DEFAULT '', cert_number TEXT NOT NULL DEFAULT '', cert_expires TEXT NOT NULL DEFAULT '',
+  cert_verified INTEGER NOT NULL DEFAULT 0, interview_passed INTEGER NOT NULL DEFAULT 0,
+  consent_name TEXT NOT NULL DEFAULT '', consent_at TEXT, consent_version TEXT NOT NULL DEFAULT '',
+  check_status TEXT NOT NULL DEFAULT 'none', check_date TEXT, suspended INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE dishes(
+  id INTEGER PRIMARY KEY, cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, name TEXT NOT NULL,
+  ingredients TEXT NOT NULL DEFAULT '[]', utensils TEXT NOT NULL DEFAULT '[]') STRICT;
+CREATE TABLE weekly_hours(
+  cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, weekday INTEGER NOT NULL, hour INTEGER NOT NULL,
+  PRIMARY KEY(cook_id, weekday, hour)) STRICT;
+CREATE TABLE date_hours(
+  cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, slot TEXT NOT NULL, open INTEGER NOT NULL,
+  PRIMARY KEY(cook_id, slot)) STRICT;
+CREATE TABLE bookings(
+  id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'requested', offered TEXT NOT NULL, counter TEXT, slot TEXT, zone TEXT NOT NULL,
+  people INTEGER NOT NULL, allergens TEXT NOT NULL, avoid TEXT NOT NULL, has_allergy INTEGER NOT NULL,
+  rate_cents INTEGER NOT NULL, hours INTEGER NOT NULL, city TEXT NOT NULL, state TEXT NOT NULL,
+  street TEXT, entry_notes TEXT, client_ok INTEGER NOT NULL DEFAULT 0, cook_ok INTEGER NOT NULL DEFAULT 0,
+  terms INTEGER NOT NULL DEFAULT 1, checks TEXT NOT NULL DEFAULT '[]',
+  client_read INTEGER NOT NULL DEFAULT 0, cook_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE UNIQUE INDEX one_visit_per_slot ON bookings(cook_id, slot) WHERE status IN ('planning','booked','completed');
+CREATE INDEX bookings_client ON bookings(client_id);
+CREATE INDEX bookings_cook ON bookings(cook_id);
+CREATE TABLE booking_dishes(
+  id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, dish_id INTEGER, name TEXT NOT NULL,
+  servings INTEGER NOT NULL, by_role TEXT NOT NULL, agreed INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE TABLE items(
+  id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+  name TEXT NOT NULL COLLATE NOCASE, qty TEXT NOT NULL DEFAULT '', owner TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT '', from_dishes TEXT NOT NULL DEFAULT '[]', UNIQUE(booking_id, name)) STRICT;
+CREATE TABLE messages(
+  id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, by_role TEXT, body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE INDEX messages_booking ON messages(booking_id);
+CREATE TABLE reports(
+  id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id), user_id INTEGER NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved INTEGER NOT NULL DEFAULT 0) STRICT;
+`
+
+/** Add a new entry to change the database later. Never edit one that has been released. */
+const MIGRATIONS = [SCHEMA]
+
+export type Row = Record<string, any>
+export type Value = string | number | null
+
+export class Db {
+  raw: DatabaseSync
+  constructor(path: string) {
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+    this.raw = new DatabaseSync(path)
+    this.raw.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000')
+    const from = Number(this.get('PRAGMA user_version')!.user_version)
+    for (let v = from; v < MIGRATIONS.length; v++) this.tx(() => {
+      this.raw.exec(MIGRATIONS[v]!)
+      this.raw.exec(`PRAGMA user_version=${v + 1}`)
+    })
+  }
+  get(sql: string, ...v: Value[]): Row | undefined { return this.raw.prepare(sql).get(...v) as Row | undefined }
+  all(sql: string, ...v: Value[]): Row[] { return this.raw.prepare(sql).all(...v) as Row[] }
+  run(sql: string, ...v: Value[]) { return this.raw.prepare(sql).run(...v) }
+  insert(sql: string, ...v: Value[]) { return Number(this.run(sql, ...v).lastInsertRowid) }
+  /** All or nothing. The callback must not be async. */
+  tx<T>(work: () => T): T {
+    this.raw.exec('BEGIN IMMEDIATE')
+    try { const r = work(); this.raw.exec('COMMIT'); return r }
+    catch (e) { this.raw.exec('ROLLBACK'); throw e }
+  }
+}

@@ -1,0 +1,44 @@
+import { OPEN_STATUSES, longSlot, shortSlot } from '@cook/shared'
+import type { BookingStatus, BookingSummary } from '@cook/shared'
+import { Link, useRouter } from 'expo-router'
+import { Pressable, View } from 'react-native'
+import { Page } from '../../components/Page'
+import { Button, Panel, Row, T, Waiting } from '../../components/ui'
+import { useLoad } from '../../lib/hooks'
+import { useSession } from '../../lib/session'
+import { useTheme } from '../../lib/theme'
+
+export const STATUS: Record<BookingStatus, string> = {
+  requested: 'Waiting for the cook', countered: 'New time suggested', planning: 'Planning', booked: 'Booked', completed: 'Finished', declined: 'Declined', cancelled: 'Cancelled', expired: 'Time passed',
+}
+export default function Visits() {
+  const { me } = useSession(), go = useRouter(), role = me?.role
+  const { data, error, load } = useLoad<BookingSummary[]>(role === 'client' || role === 'cook' ? '/bookings' : null, 15_000)
+  const open = data?.filter(b => OPEN_STATUSES.includes(b.status)) ?? [], past = data?.filter(b => !OPEN_STATUSES.includes(b.status)) ?? []
+  return (
+    <Page title="Visits" role={['client', 'cook']}>
+      <T size="title">Your visits</T>
+      {role === 'cook' && me?.cook && !me.cook.screening.listed ? <Panel><T bold>Clients can’t find you yet</T><T>Finish the approval steps to start getting requests.</T><Row><Button kind="main" label="See the steps" onPress={() => go.push('/approval')} /></Row></Panel> : null}
+      {!data ? <Waiting error={error} retry={load} /> : <>
+        {open.length ? <View>{open.map(b => <Line key={b.id} b={b} mine={b.turn?.who === role} />)}</View>
+          : <Panel><T>{role === 'cook' ? 'No visits right now. New requests show up here with the times, group size and allergies.' : 'No visits right now.'}</T>{role === 'client' ? <Row><Button kind="main" label="Find a cook" onPress={() => go.push('/cooks')} /></Row> : <Row><Button label="Check your open hours" onPress={() => go.push('/hours')} /></Row>}</Panel>}
+        {past.length ? <><T size="heading">Past visits</T><View>{past.map(b => <Line key={b.id} b={b} mine={false} />)}</View></> : null}
+      </>}
+    </Page>
+  )
+}
+function Line({ b, mine }: { b: BookingSummary; mine: boolean }) {
+  const c = useTheme()
+  const when = b.slot ? longSlot(b.slot) : b.counter ? longSlot(b.counter) : `Offered: ${b.offered.map(shortSlot).join('; ')}`
+  return (
+    <Link href={{ pathname: '/visits/[id]', params: { id: b.id } }} asChild>
+      <Pressable role="link" style={{ borderBottomWidth: 1.5, borderColor: c.line, paddingVertical: 15, gap: 4 }}>
+        <Row style={{ justifyContent: 'space-between' }}><T size="heading" role="none">{b.with}</T><T bold>{STATUS[b.status]}</T></Row>
+        <T>{when}</T>
+        <T soft>{b.city}, {b.state}</T>
+        {mine ? <T bold>Your turn: {b.turn!.text.toLowerCase()}</T> : null}
+        {b.unread ? <T bold>{b.unread} new message{b.unread > 1 ? 's' : ''}</T> : null}
+      </Pressable>
+    </Link>
+  )
+}

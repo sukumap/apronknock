@@ -1,0 +1,43 @@
+import { BASE_UTENSILS, addDays, localNow, slotDate } from '@cook/shared'
+import type { Booking, Me } from '@cook/shared'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native'
+import { renderRouter } from 'expo-router/testing-library'
+
+/** Draws the real screens with the phone version of React Native, on both iOS and Android settings. */
+const slot = `${addDays(slotDate(localNow('America/New_York')), 3)}T09`
+const cook: Me = { id: 2, role: 'cook', name: 'Rosa Marín', email: 'rosa@example.com', cook: { city: 'Troy', state: 'MI', zone: 'America/New_York', cuisine: 'Mexican', bio: 'Rice.', rateCents: 3800, years: 9, travel: '', dishes: [{ id: 1, name: 'Black beans and rice', ingredients: ['Rice'], utensils: [] }],
+  screening: { profileReady: true, certIssuer: 'A', certNumber: '1', certExpires: '2030-01-01', certVerified: true, interviewPassed: true, consentName: 'R', consentAt: 'x', consentVersion: '1', check: 'clear', checkDate: '2026-12-01', suspended: false, listed: true } } }
+const booking: Booking = { id: 7, status: 'planning', with: 'Sam T.', slot, offered: [slot], counter: null, city: 'Royal Oak', state: 'MI', unread: 0, turn: { who: 'cook', text: 'Check the list and agree to it', step: 'supplies' },
+  role: 'cook', clientName: 'Sam T.', cookName: 'Rosa M.', cookId: 2, people: 4, allergens: ['Peanuts'], avoid: '', hasAllergy: true, rateCents: 3800, hours: 3, zone: 'America/New_York', street: null, entryNotes: null,
+  dishes: [{ id: 1, name: 'Black beans and rice', servings: 4, by: 'client', agreed: true }], agreed: { client: false, cook: false }, terms: 3, checks: [], alternatives: [],
+  items: [{ id: 1, kind: 'ingredient', name: 'Rice', qty: '1 lb', owner: 'client', locked: false, state: '' }, ...BASE_UTENSILS.map((u, i) => ({ id: i + 2, kind: 'utensil' as const, name: u.name, qty: '', owner: u.owner, locked: !!u.touchesFood, state: '' as const }))],
+  messages: [{ id: 1, by: 'client', body: 'Mild, please.', at: '2027-01-01T00:00:00Z' }] }
+const hours = { weekly: [{ weekday: 1, hour: 9 }], dates: [slotDate(slot)], open: [slot], taken: [] }
+const calls: { path: string; body: unknown }[] = []
+
+beforeEach(() => {
+  calls.length = 0
+  globalThis.fetch = jest.fn(async (url: string, o: RequestInit = {}) => {
+    const path = url.replace(/^.*\/api/, '')
+    if (o.method !== 'GET') calls.push({ path, body: JSON.parse(String(o.body)) })
+    const data = path === '/me' ? cook : path === '/bookings' ? [booking] : path.startsWith('/bookings/7') ? (path.endsWith('agreeList') ? { ...booking, agreed: { client: false, cook: true } } : booking) : path === '/me/cook/hours' ? hours : []
+    return { ok: true, status: 200, json: async () => data }
+  }) as unknown as typeof fetch
+})
+
+test('a cook opens a visit, agrees to the list and reads messages', async () => {
+  await renderRouter('./src/app', { initialUrl: '/visits/7' })
+  await waitFor(() => expect(screen.getByText('Visit with Sam T.')).toBeOnTheScreen())
+  expect(screen.getByText('Your turn: check the list and agree to it')).toBeOnTheScreen()
+  await fireEvent.press(screen.getByText('Agree to this list'))
+  await waitFor(() => expect(screen.getByText('You agreed to this list.')).toBeOnTheScreen())
+  expect(calls).toEqual([{ path: '/bookings/7/agreeList', body: { terms: 3 } }])
+  await fireEvent.press(screen.getByText('Messages'))
+  await waitFor(() => expect(screen.getByText('Mild, please.')).toBeOnTheScreen())
+})
+
+test.each([['/visits', 'Your visits'], ['/hours', 'Your open hours'], ['/profile', 'Your profile'], ['/approval', 'You are approved'], ['/account', 'Your account']])('%s opens', async (url, title) => {
+  await renderRouter('./src/app', { initialUrl: url })
+  await waitFor(() => expect(screen.getByText(title)).toBeOnTheScreen())
+  await act(async () => {})
+})

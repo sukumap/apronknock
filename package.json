@@ -1,0 +1,28 @@
+{
+  "name": "apronknock",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "app",
+    "server",
+    "shared"
+  ],
+  "scripts": {
+    "start": "npm run build:web && npm run server",
+    "server": "npm start -w server",
+    "app": "npm start -w app",
+    "build:web": "npm run build:web -w app",
+    "seed": "npm run seed -w server",
+    "admin": "npm run admin -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w app && tsc -p e2e",
+    "test": "npm test -w server && npm test -w app",
+    "test:web": "playwright test -c e2e",
+    "bundle:native": "npm run bundle:native -w app"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0"
+  }
+}

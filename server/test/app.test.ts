@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict'
+import { beforeEach, test } from 'node:test'
+import { CHECKLIST, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import type { Booking } from '@cook/shared'
+import { buildApp } from '../src/app.ts'
+import { Db } from '../src/db.ts'
+import { DEMO_PASSWORD, seed } from '../src/seed.ts'
+
+let db: Db, app: Awaited<ReturnType<typeof buildApp>>
+const tokens: Record<string, string> = {}
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH'
+async function call(who: string | null, method: Method, url: string, payload?: object) {
+  const r = await app.inject({ method, url: `/api${url}`, headers: who ? { authorization: `Bearer ${tokens[who]}` } : {}, ...(method === 'GET' ? {} : { payload: payload ?? {} }) })
+  return { code: r.statusCode, body: r.json() as any }
+}
+const ok = async (...a: Parameters<typeof call>) => { const r = await call(...a); assert.equal(r.code, 200, JSON.stringify(r.body)); return r.body }
+const fails = async (code: number, ...a: Parameters<typeof call>) => { const r = await call(...a); assert.equal(r.code, code, JSON.stringify(r.body)); assert.ok(r.body.error); return r.body.error as string }
+
+beforeEach(async () => {
+  db = new Db(':memory:')
+  await seed(db)
+  app = await buildApp(db, { limitSignIns: 1000 })
+  for (const n of ['sam', 'rosa', 'imani', 'noor', 'team']) {
+    tokens[n] = (await app.inject({ method: 'POST', url: '/api/login', payload: { email: `${n}@example.com`, password: DEMO_PASSWORD } })).json().token
+  }
+})
+const rosa = async () => (await ok(null, 'GET', '/cooks')).find((c: any) => c.name === 'Rosa M.')
+const ask = { people: 4, noAllergies: true, allergens: [], avoid: '', message: '' }
+async function start(more: object = {}): Promise<Booking> {
+  const c = await rosa(), page = await ok(null, 'GET', `/cooks/${c.id}`)
+  return ok('sam', 'POST', '/bookings', { ...ask, cookId: c.id, slots: page.open.slice(0, 3), ...more })
+}
+const act = (who: string, b: Booking, action: string, args: object = {}) => ok(who, 'POST', `/bookings/${b.id}/${action}`, args) as Promise<Booking>
+async function planned(more: object = {}) { const b = await start(more); return act('rosa', b, 'accept', { slot: b.offered[0] }) }
+async function booked(more: object = {}) {
+  let b = await planned(more)
+  const dish = (await rosa()).dishes[0]
+  b = await act('sam', b, 'addDish', { dishId: dish.id })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
+  b = await act('rosa', b, 'agreeList', { terms: b.terms })
+  b = await act('sam', b, 'agreeList', { terms: b.terms })
+  return act('sam', b, 'book', { terms: b.terms })
+}
+
+test('dates and times read naturally', () => {
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01')
+  assert.equal(weekday('2027-01-01'), 5)
+  assert.equal(hourRange(9), '9 am to noon')
+  assert.equal(hourRange(13), '1 pm to 4 pm')
+  assert.equal(eatBy('2027-01-30T17'), '2027-02-01')
+  assert.equal(localNow('America/New_York', new Date('2027-01-01T03:30:00Z')), '2026-12-31T22')
+  assert.equal(localNow('America/New_York', new Date('2027-01-01T05:30:00Z')), '2027-01-01T00')
+  // Clocks go forward on March 14, 2027.
+  assert.equal(bookableDates('America/New_York', new Date('2027-03-13T17:00:00Z')).length, new Set(bookableDates('America/New_York', new Date('2027-03-13T17:00:00Z'))).size)
+})
+
+test('one booking from first request to finished visit', async () => {
+  let b = await start({ message: 'Two of us are vegetarian.' })
+  assert.equal(b.status, 'requested')
+  assert.deepEqual(b.turn, { who: 'cook', text: 'Choose one of the times', step: 'time' })
+  const cookSees = (await ok('rosa', 'GET', '/bookings'))[0]
+  assert.equal(cookSees.with, 'Sam T.')
+  assert.equal(cookSees.unread, 2)
+  b = await act('rosa', b, 'accept', { slot: b.offered[1] })
+  assert.equal(b.slot, b.offered[1])
+  assert.ok(!(await ok(null, 'GET', `/cooks/${b.cookId}`)).open.includes(b.slot), 'an agreed time is no longer open')
+  assert.equal(b.street, null, 'the cook can’t see the address yet')
+  b = await act('sam', b, 'addDish', { dishId: (await rosa()).dishes[0].id })
+  assert.equal(b.dishes[0]!.servings, 4)
+  assert.ok(b.items.filter(i => i.kind === 'ingredient').every(i => i.owner === 'client'), 'the client has the ingredients by default')
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/agreeList`, { terms: b.terms })
+  await fails(400, 'sam', 'POST', `/bookings/${b.id}/agreeDish`, { id: b.dishes[0]!.id, terms: b.terms })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
+  b = await act('rosa', b, 'agreeList', { terms: b.terms })
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/book`, { terms: b.terms })
+  b = await act('sam', b, 'agreeList', { terms: b.terms })
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/book`, { terms: b.terms })
+  b = await act('sam', b, 'book', { terms: b.terms })
+  assert.equal(b.status, 'booked')
+  b = await ok('rosa', 'GET', `/bookings/${b.id}`)
+  assert.match(b.street!, /100 Sample Street, Royal Oak, MI 48067/)
+  const mine = b.items.find(i => i.owner === 'client')!
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/itemState`, { id: mine.id, state: 'have' })
+  b = await act('sam', b, 'itemState', { id: mine.id, state: 'missing' })
+  assert.match(b.messages.at(-1)!.body, /couldn’t get/)
+  await fails(403, 'sam', 'POST', `/bookings/${b.id}/check`, { key: 'k-clean', on: true })
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/complete`)
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone), b.id)
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/complete`)
+  for (const c of CHECKLIST.filter(c => c.stage === 'finish')) b = await act('rosa', b, 'check', { key: c.key, on: true })
+  b = await act('rosa', b, 'complete')
+  assert.equal(b.status, 'completed')
+  assert.equal(b.street, null, 'the address is private again afterwards')
+})
+
+test('changing the plan needs both people to agree again', async () => {
+  let b = await booked()
+  b = await act('rosa', b, 'servings', { id: b.dishes[0]!.id, servings: 6 })
+  assert.equal(b.status, 'planning')
+  assert.deepEqual(b.agreed, { client: false, cook: false })
+  assert.deepEqual(b.turn, { who: 'client', text: 'Answer the suggested dish', step: 'dishes' })
+})
+
+test('nobody can agree to a list they have not seen', async () => {
+  let b = await planned()
+  b = await act('sam', b, 'addDish', { dishId: (await rosa()).dishes[0].id })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[0]!.id, terms: b.terms })
+  const old = b.terms
+  await act('rosa', b, 'setOwner', { ids: [b.items.find(i => i.kind === 'ingredient')!.id], owner: 'cook' })
+  assert.match(await fails(409, 'sam', 'POST', `/bookings/${b.id}/agreeList`, { terms: old }), /just changed/)
+})
+
+test('with an allergy, tools that touch food stay with the client', async () => {
+  let b = await planned({ noAllergies: false, allergens: ['Peanuts'] })
+  const knives = b.items.find(i => i.name.startsWith('Knives'))!
+  assert.deepEqual([knives.owner, knives.locked], ['client', true])
+  b = await act('rosa', b, 'setOwner', { ids: b.items.map(i => i.id), owner: 'cook' })
+  assert.equal(b.items.find(i => i.id === knives.id)!.owner, 'client')
+  b = await act('rosa', b, 'addItem', { kind: 'utensil', name: 'Grater' })
+  assert.ok(b.items.find(i => i.name === 'Grater')!.locked)
+  assert.equal((await planned()).items.find(i => i.name.startsWith('Knives'))!.owner, 'cook')
+})
+
+test('the allergy question has to be answered', async () => {
+  const c = await rosa(), open = (await ok(null, 'GET', `/cooks/${c.id}`)).open
+  await fails(400, 'sam', 'POST', '/bookings', { ...ask, cookId: c.id, slots: [open[0]], noAllergies: false })
+  await fails(400, 'sam', 'POST', '/bookings', { ...ask, cookId: c.id, slots: [open[0]], allergens: ['Milk'] })
+})
+
+test('removing a dish removes only its own ingredients', async () => {
+  let b = await planned()
+  const [pie, , ench] = (await rosa()).dishes
+  b = await act('sam', b, 'addDish', { dishId: pie.id })
+  b = await act('sam', b, 'addDish', { dishId: ench.id })
+  b = await act('rosa', b, 'addItem', { kind: 'ingredient', name: 'Bay leaves', qty: '2' })
+  b = await act('sam', b, 'dropDish', { id: b.dishes[0]!.id })
+  const names = b.items.filter(i => i.kind === 'ingredient').map(i => i.name)
+  assert.deepEqual(names.sort(), ['Bay leaves', 'Canned tomatoes', 'Cheddar', 'Tortillas', 'Zucchini'])
+})
+
+test('a cook can suggest another time', async () => {
+  let b = await start()
+  b = await ok('rosa', 'GET', `/bookings/${b.id}`)
+  b = await act('rosa', b, 'counter', { slot: b.alternatives[0] })
+  assert.equal(b.turn!.who, 'client')
+  b = await act('sam', b, 'refuseCounter')
+  assert.equal(b.status, 'requested')
+  b = await act('rosa', b, 'counter', { slot: b.offered.length ? (await ok('rosa', 'GET', `/bookings/${b.id}`)).alternatives[1] : '' })
+  b = await act('sam', b, 'acceptCounter')
+  assert.equal(b.status, 'planning')
+})
+
+test('two clients can’t get the same cook at the same time', async () => {
+  const a = await start()
+  const jo = await app.inject({ method: 'POST', url: '/api/signup', payload: { role: 'client', name: 'Jo Park', email: 'jo@example.com', password: 'long enough pw', city: 'Troy', state: 'MI' } })
+  tokens.jo = jo.json().token
+  const b = await ok('jo', 'POST', '/bookings', { ...ask, cookId: a.cookId, slots: [a.offered[0]] })
+  await act('rosa', a, 'accept', { slot: a.offered[0] })
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/accept`, { slot: a.offered[0] })
+  await fails(409, 'jo', 'POST', '/bookings', { ...ask, cookId: a.cookId, slots: [a.offered[0]] })
+  // Cancelling frees the time.
+  await act('sam', a, 'cancel')
+  await act('rosa', b, 'accept', { slot: a.offered[0] })
+})
+
+test('visits are private to the two people in them', async () => {
+  const b = await start()
+  await fails(404, 'imani', 'GET', `/bookings/${b.id}`)
+  await fails(404, 'imani', 'POST', `/bookings/${b.id}/message`, { body: 'hi' })
+  await fails(401, null, 'GET', '/bookings')
+  await fails(403, 'team', 'GET', '/bookings')
+  await fails(403, 'sam', 'GET', '/admin/cooks')
+  await fails(403, 'rosa', 'PATCH', `/admin/cooks/${b.cookId}`, { check: 'clear' })
+  await fails(403, 'sam', 'POST', `/bookings/${b.id}/accept`, { slot: b.offered[0] })
+  await fails(404, 'sam', 'POST', `/bookings/${b.id}/constructor`)
+  const page = JSON.stringify(await ok(null, 'GET', `/cooks/${b.cookId}`))
+  assert.ok(!page.includes('Marín') && !page.includes('example.com'), 'the public page has no full name or email')
+})
+
+test('requests expire once their times pass, and stay expired', async () => {
+  const b = await start()
+  db.run('UPDATE bookings SET offered=? WHERE id=?', JSON.stringify(['2026-01-01T09']), b.id)
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/accept`, { slot: '2026-01-01T09' })
+  assert.equal((await ok('sam', 'GET', `/bookings/${b.id}`)).status, 'expired')
+})
+
+test('a booked visit nobody finished closes two days later, and the address goes private', async () => {
+  const b = await booked()
+  const at = async (days: number) => { db.run('UPDATE bookings SET slot=? WHERE id=?', `${addDays(slotDate(localNow(b.zone)), -days)}T09`, b.id); return (await ok('rosa', 'GET', `/bookings/${b.id}`)) as Booking }
+  assert.equal((await at(1)).status, 'booked')
+  const later = await at(2)
+  assert.deepEqual([later.status, later.street], ['completed', null])
+})
+
+test('a new cook is hidden until every approval step is done, in order', async () => {
+  const me = await ok('noor', 'GET', '/me'), id = me.id
+  const seen = async () => (await call(null, 'GET', `/cooks/${id}`)).code === 200
+  await fails(409, 'noor', 'POST', '/me/cook/consent', { name: 'Noor Haddad', version: 'draft' })
+  await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true })
+  await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { check: 'ordered' })
+  await ok('noor', 'PUT', '/me/cook', { name: 'Noor Haddad', city: 'Dearborn', state: 'MI', zone: 'America/New_York', cuisine: 'Lebanese', bio: 'Home cooking.', rateCents: 3500, years: 4, travel: '', dishes: [{ name: 'Lentil soup', ingredients: ['Lentils'], utensils: [] }] })
+  await ok('noor', 'PUT', '/me/cook/certificate', { issuer: 'Course', number: '1', expires: '2030-01-01' })
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true, interviewPassed: true })
+  await ok('noor', 'POST', '/me/cook/consent', { name: 'Noor Haddad', version: 'draft' })
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { check: 'ordered' })
+  await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { check: 'rejected' })
+  assert.equal(await seen(), false)
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { check: 'clear' })
+  assert.equal(await seen(), true)
+  // The check has to be repeated every year.
+  db.run('UPDATE cooks SET check_date=? WHERE user_id=?', addDays(slotDate(localNow('America/New_York')), -366), id)
+  assert.equal(await seen(), false)
+})
+
+test('open hours: one-off changes win over the usual week', async () => {
+  const h = await ok('rosa', 'GET', '/me/cook/hours')
+  const closed = await ok('rosa', 'PUT', '/me/cook/slot', { slot: h.open[0], open: false })
+  assert.ok(!closed.open.includes(h.open[0]))
+  await fails(400, 'rosa', 'PUT', '/me/cook/slot', { slot: '2020-01-01T09', open: true })
+})
+
+test('search', async () => {
+  const names = async (q: string) => (await ok(null, 'GET', `/cooks?${q}`)).map((c: any) => c.name)
+  assert.deepEqual(await names('q=rice%20mexican'), ['Rosa M.'])
+  assert.deepEqual(await names('cuisine=Chinese'), ['Wei L.'])
+  assert.deepEqual(await names('state=CA'), [])
+  assert.equal((await names('')).length, 4)
+})
+
+test('accounts', async () => {
+  const who = { role: 'client', name: 'Al B', email: 'SAM@example.com', password: 'long enough pw', city: 'Troy', state: 'MI' }
+  assert.match(await fails(409, null, 'POST', '/signup', who), /already has an account/)
+  await fails(400, null, 'POST', '/signup', { ...who, email: 'x@example.com', role: 'admin' })
+  assert.match(await fails(400, null, 'POST', '/signup', { ...who, email: 'x@example.com', password: 'short' }), /10 characters/)
+  await fails(401, null, 'POST', '/login', { email: 'nobody@example.com', password: 'whatever it is' })
+  const b = await booked({ noAllergies: false, avoid: 'kiwi' })
+  await fails(403, 'sam', 'POST', '/me/delete', { password: 'wrong' })
+  await ok('sam', 'POST', '/me/delete', { password: DEMO_PASSWORD })
+  await fails(401, 'sam', 'GET', '/me')
+  const left = await ok('rosa', 'GET', `/bookings/${b.id}`)
+  assert.equal(left.status, 'cancelled')
+  assert.equal(left.clientName, 'Former member')
+  assert.equal(left.avoid, '')
+})
+
+test('sign-in attempts are limited', async () => {
+  const limited = await buildApp(db)
+  const codes = []
+  for (let i = 0; i < 12; i++) codes.push((await limited.inject({ method: 'POST', url: '/api/login', payload: { email: 'a@b.co', password: 'x' } })).statusCode)
+  assert.equal(codes[0], 401)
+  assert.equal(codes.at(-1), 429)
+})

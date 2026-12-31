@@ -1,0 +1,72 @@
+import { APP_NAME } from '@cook/shared'
+import type { AnyRole } from '@cook/shared'
+import { Link, Redirect, usePathname } from 'expo-router'
+import type { Href } from 'expo-router'
+import Head from 'expo-router/head'
+import type { ReactNode } from 'react'
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useSession } from '../lib/session'
+import { AUBERGINE, useTheme, useWide } from '../lib/theme'
+import { T, Waiting } from './ui'
+
+const LINKS: Record<AnyRole | 'guest', { href: Href; label: string }[]> = {
+  guest: [{ href: '/cooks', label: 'Find a cook' }, { href: '/login', label: 'Sign in' }, { href: '/signup', label: 'Join' }],
+  client: [{ href: '/cooks', label: 'Find a cook' }, { href: '/visits', label: 'Visits' }, { href: '/account', label: 'Account' }],
+  cook: [{ href: '/visits', label: 'Visits' }, { href: '/hours', label: 'Hours' }, { href: '/profile', label: 'Profile' }, { href: '/approval', label: 'Approval' }, { href: '/account', label: 'Account' }],
+  admin: [{ href: '/admin', label: 'Team' }, { href: '/account', label: 'Account' }],
+}
+
+function Nav({ bottom }: { bottom?: boolean }) {
+  const { me } = useSession(), path = usePathname(), c = useTheme()
+  return (
+    <View role="navigation" aria-label="Main" style={bottom ? s.tabs : s.links}>
+      {LINKS[me?.role ?? 'guest'].map(l => {
+        const here = path === l.href || path.startsWith(`${String(l.href)}/`)
+        return (
+          <Link key={l.label} href={l.href} asChild>
+            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? c.saffron : 'transparent' }])}>
+              <T bold size={bottom ? 'small' : 'body'} color={bottom ? c.ink : '#fff'} numberOfLines={1}>{l.label}</T>
+            </Pressable>
+          </Link>
+        )
+      })}
+    </View>
+  )
+}
+
+interface Props { title: string; children: ReactNode; full?: ReactNode; foot?: ReactNode; narrow?: boolean; role?: AnyRole | AnyRole[] }
+/** Every screen: the bar at the top, the links, and the content. `role` limits who can open it. */
+export function Page({ title, children, full, foot, narrow, role }: Props) {
+  const c = useTheme(), wide = useWide(), edge = useSafeAreaInsets(), { me, ready } = useSession()
+  const roles = role ? [role].flat() : null
+  if (roles && ready && !me) return <Redirect href="/login" />
+  if (roles && me && !roles.includes(me.role)) return <Redirect href="/" />
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {Platform.OS === 'web' ? <Head><title>{`${title} | ${APP_NAME}`}</title></Head> : null}
+      <View role="banner" style={{ backgroundColor: AUBERGINE, paddingTop: edge.top }}>
+        <View style={s.bar}>
+          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color="#fff" style={{ fontSize: 18 }}>{APP_NAME}</T></Pressable></Link>
+          {wide ? <Nav /> : null}
+        </View>
+      </View>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView role="main" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+          {full}
+          <View style={[s.content, narrow && { maxWidth: 560 }]}>{roles && !me ? <Waiting error="" retry={() => {}} /> : children}</View>
+        </ScrollView>
+        {foot}
+      </KeyboardAvoidingView>
+      {wide ? null : <View style={{ borderTopWidth: 1.5, borderColor: c.line, paddingBottom: edge.bottom }}><Nav bottom /></View>}
+    </View>
+  )
+}
+const s = StyleSheet.create({
+  bar: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 18, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  links: { flexDirection: 'row', gap: 4 },
+  link: { paddingHorizontal: 12, minHeight: 56, justifyContent: 'center', borderBottomWidth: 4, borderTopWidth: 4, borderTopColor: 'transparent' },
+  tabs: { flexDirection: 'row' },
+  tab: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', borderTopWidth: 4 },
+  content: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 26, gap: 18 },
+})

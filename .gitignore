@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.expo/
+app/ios/
+app/android/
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+test-results/
+playwright-report/
+expo-env.d.ts
+.DS_Store
+dist-native/

@@ -1,0 +1,242 @@
+import Fastify from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import cors from '@fastify/cors'
+import rateLimit from '@fastify/rate-limit'
+import fastifyStatic from '@fastify/static'
+import { existsSync } from 'node:fs'
+import { ALLERGENS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import type { AnyRole, Me, Role } from '@cook/shared'
+import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
+import { act, cancelAll, list, request, view } from './bookings.ts'
+import type { NewRequest } from './bookings.ts'
+import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
+import type { Db, Row } from './db.ts'
+import { Oops, must } from './errors.ts'
+
+const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
+const int = (min: number, max: number) => ({ type: 'integer', minimum: min, maximum: max })
+const list_ = (items: object, max: number) => ({ type: 'array', items, maxItems: max })
+const oneOf = (values: readonly (string | number)[]) => ({ enum: values })
+const body = (properties: Record<string, object>, required: string[] = Object.keys(properties)) =>
+  ({ schema: { body: { type: 'object', additionalProperties: false, properties, required } } })
+const query = (properties: Record<string, object>) => ({ schema: { querystring: { type: 'object', additionalProperties: false, properties } } })
+const slot = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}$' }
+const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
+const email = { type: 'string', maxLength: 200, pattern: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' }
+const password = { type: 'string', minLength: 10, maxLength: 200 }
+const params = { type: 'object', properties: { id: { type: 'integer' } } }
+
+export interface Options {
+  /** Folder with the built website. Leave out to serve only the API. */
+  web?: string
+  /** Other origins allowed to call the API, for example the Expo dev server. */
+  origins?: string[]
+  /** Set when a proxy in front adds X-Forwarded-For, so rate limits see the visitor and not the proxy. */
+  trustProxy?: boolean
+  limitSignIns?: number
+  log?: boolean
+}
+
+export async function buildApp(db: Db, o: Options = {}) {
+  const app = Fastify({ logger: o.log ? { level: 'warn' } : false, trustProxy: o.trustProxy ?? false, bodyLimit: 100_000,
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: true } } })
+  if (o.origins?.length) await app.register(cors, { origin: o.origins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] })
+  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', errorResponseBuilder: () => new Oops(429, 'Too many tries. Wait a minute and try again.') })
+  const strict = { config: { rateLimit: { max: o.limitSignIns ?? 10, timeWindow: '1 minute' } } }
+
+  app.addHook('onSend', async (_q, r) => {
+    r.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'same-origin').header('X-Frame-Options', 'DENY')
+  })
+  app.setErrorHandler((e: Error & { statusCode?: number; validation?: { instancePath: string; params: Record<string, unknown> }[] }, q, r) => {
+    if (e.validation) {
+      const v = e.validation[0]!
+      const field = v.instancePath.split('/')[1] ?? String(v.params.missingProperty ?? 'form')
+      const text: Record<string, string> = { password: 'Use a password of at least 10 characters.', email: 'Check the email address.', name: 'Check the name.' }
+      return r.code(400).send({ error: text[field] ?? `Check this field: ${field}.` })
+    }
+    if (e instanceof Oops) return r.code(e.statusCode).send({ error: e.message })
+    const code = e.statusCode ?? 500
+    if (code >= 500) q.log.error(e)
+    return r.code(code).send({ error: code >= 500 ? 'Something went wrong on our side. Try again.' : e.message })
+  })
+
+  const tokenOf = (q: FastifyRequest) => q.headers.authorization?.replace(/^Bearer /, '') ?? ''
+  const user = (q: FastifyRequest, ...roles: AnyRole[]): Row => {
+    const u = userFor(db, tokenOf(q))
+    must(u, 'Sign in first.', 401)
+    must(!roles.length || roles.includes(u.role), 'Your account can’t do that.', 403)
+    return u
+  }
+  const idOf = (q: FastifyRequest) => (q.params as { id: number }).id
+  const me = (u: Row): Me => {
+    const base = { id: u.id, role: u.role, name: u.name, email: u.email }
+    if (u.role === 'cook') return { ...base, cook: cookProfile(db, u.id) }
+    if (u.role === 'admin') return base
+    const c = db.get('SELECT * FROM clients WHERE user_id=?', u.id)!
+    return { ...base, client: { street: c.street, city: c.city, state: c.state, zip: c.zip, entryNotes: c.entry_notes } }
+  }
+
+  /* ---------- accounts ---------- */
+  app.get('/api/health', async () => ({ ok: !!db.get('SELECT 1 ok') }))
+  app.post('/api/signup', { ...strict, ...body({ role: oneOf(['client', 'cook']), name: str(80, 2), email, password, city: str(80, 2), state: oneOf(Object.keys(STATES)) }) }, async q => {
+    const b = q.body as { role: Role; name: string; email: string; password: string; city: string; state: string }
+    must(b.name.trim().length > 1 && b.city.trim().length > 1, 'Fill in your name and town.')
+    const pass = await hashPassword(b.password)
+    must(!db.get('SELECT 1 FROM users WHERE email=?', b.email), 'That email already has an account. Sign in instead.', 409)
+    const id = db.tx(() => {
+      const id = db.insert('INSERT INTO users(email,pass,role,name) VALUES(?,?,?,?)', b.email.toLowerCase(), pass, b.role, b.name.trim())
+      if (b.role === 'cook') db.run('INSERT INTO cooks(user_id,city,state,zone) VALUES(?,?,?,?)', id, b.city.trim(), b.state, STATES[b.state]!)
+      else db.run('INSERT INTO clients(user_id,city,state) VALUES(?,?,?)', id, b.city.trim(), b.state)
+      return id
+    })
+    return { token: startSession(db, id), me: me(db.get('SELECT * FROM users WHERE id=?', id)!) }
+  })
+  app.post('/api/login', { ...strict, ...body({ email: str(200), password: str(200) }) }, async q => {
+    const b = q.body as { email: string; password: string }
+    const u = db.get('SELECT * FROM users WHERE email=? AND deleted=0', b.email.trim())
+    const ok = await checkPassword(b.password, u?.pass ?? DUMMY_HASH)
+    must(u && ok, 'That email and password don’t match.', 401)
+    return { token: startSession(db, u.id), me: me(u) }
+  })
+  app.post('/api/logout', async q => { endSession(db, tokenOf(q)); return { ok: true } })
+  app.get('/api/me', async q => me(user(q)))
+  app.post('/api/me/password', { ...strict, ...body({ current: str(200), password }) }, async q => {
+    const u = user(q), b = q.body as { current: string; password: string }
+    must(await checkPassword(b.current, u.pass), 'Your current password isn’t right.', 403)
+    db.run('UPDATE users SET pass=? WHERE id=?', await hashPassword(b.password), u.id)
+    db.run('DELETE FROM sessions WHERE user_id=?', u.id)
+    return { token: startSession(db, u.id) }
+  })
+  app.post('/api/me/delete', { ...strict, ...body({ password: str(200) }) }, async q => {
+    const u = user(q, 'client', 'cook')
+    must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
+    db.tx(() => {
+      cancelAll(db, u.id, u.role)
+      // Past visits belong to the other person too, so the row stays without anything that identifies its owner.
+      db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='' WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
+      db.run('DELETE FROM sessions WHERE user_id=?', u.id)
+      db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
+      if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, allergens='[]', avoid='' WHERE client_id=?`, u.id)
+    })
+    return { ok: true }
+  })
+  app.put('/api/me/client', body({ name: str(80, 2), street: str(200), city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: { type: 'string', pattern: '^(\\d{5})?$' }, entryNotes: str(1000) }), async q => {
+    const u = user(q, 'client'), b = q.body as Record<string, string>
+    db.tx(() => {
+      db.run('UPDATE users SET name=? WHERE id=?', b.name!.trim(), u.id)
+      db.run('UPDATE clients SET street=?, city=?, state=?, zip=?, entry_notes=? WHERE user_id=?', b.street!.trim(), b.city!.trim(), b.state!, b.zip!, b.entryNotes!.trim(), u.id)
+    })
+    return me(userFor(db, tokenOf(q))!)
+  })
+
+  /* ---------- a cook's own pages ---------- */
+  app.put('/api/me/cook', body({
+    name: str(80, 2), city: str(80, 2), state: oneOf(Object.keys(STATES)), zone: oneOf(Object.keys(ZONES)), cuisine: str(60), bio: str(600),
+    rateCents: int(0, 50_000), years: int(0, 80), travel: str(200),
+    dishes: list_({ type: 'object', additionalProperties: false, required: ['name', 'ingredients', 'utensils'],
+      properties: { id: { type: 'integer' }, name: str(80, 1), ingredients: list_(str(80, 1), 40), utensils: list_(str(80, 1), 20) } }, 40),
+  }), async q => {
+    const u = user(q, 'cook')
+    const b = q.body as { name: string; city: string; state: string; zone: string; cuisine: string; bio: string; rateCents: number; years: number; travel: string; dishes: { id?: number; name: string; ingredients: string[]; utensils: string[] }[] }
+    db.tx(() => {
+      db.run('UPDATE users SET name=? WHERE id=?', b.name.trim(), u.id)
+      db.run('UPDATE cooks SET city=?, state=?, zone=?, cuisine=?, bio=?, rate_cents=?, years=?, travel=? WHERE user_id=?', b.city.trim(), b.state, b.zone, b.cuisine.trim(), b.bio.trim(), b.rateCents, b.years, b.travel.trim(), u.id)
+      const mine = db.all('SELECT id FROM dishes WHERE cook_id=?', u.id).map(d => d.id as number)
+      const kept = b.dishes.map(d => d.id).filter(x => x !== undefined)
+      for (const id of mine) if (!kept.includes(id)) db.run('DELETE FROM dishes WHERE id=?', id)
+      for (const d of b.dishes) {
+        const v = [d.name.trim(), JSON.stringify(d.ingredients), JSON.stringify(d.utensils)] as const
+        if (d.id !== undefined && mine.includes(d.id)) db.run('UPDATE dishes SET name=?, ingredients=?, utensils=? WHERE id=?', ...v, d.id)
+        else db.run('INSERT INTO dishes(name,ingredients,utensils,cook_id) VALUES(?,?,?,?)', ...v, u.id)
+      }
+    })
+    return me(userFor(db, tokenOf(q))!)
+  })
+  const hours = (id: number) => {
+    const zone = db.get('SELECT zone FROM cooks WHERE user_id=?', id)!.zone
+    return { weekly: db.all('SELECT weekday, hour FROM weekly_hours WHERE cook_id=?', id), dates: bookableDates(zone), open: openSlots(db, id, zone), taken: takenSlots(db, id) }
+  }
+  app.get('/api/me/cook/hours', async q => hours(user(q, 'cook').id))
+  app.put('/api/me/cook/weekly', body({ weekday: int(0, 6), hour: oneOf(START_HOURS), open: { type: 'boolean' } }), async q => {
+    const u = user(q, 'cook'), b = q.body as { weekday: number; hour: number; open: boolean }
+    if (b.open) db.run('INSERT OR IGNORE INTO weekly_hours VALUES(?,?,?)', u.id, b.weekday, b.hour)
+    else db.run('DELETE FROM weekly_hours WHERE cook_id=? AND weekday=? AND hour=?', u.id, b.weekday, b.hour)
+    return hours(u.id)
+  })
+  app.put('/api/me/cook/slot', body({ slot, open: { type: 'boolean' } }), async q => {
+    const u = user(q, 'cook'), b = q.body as { slot: string; open: boolean }
+    must(hours(u.id).dates.includes(slotDate(b.slot)) && (START_HOURS as readonly number[]).includes(slotHour(b.slot)), 'Choose a time in the next two weeks.')
+    db.run('INSERT INTO date_hours VALUES(?1,?2,?3) ON CONFLICT DO UPDATE SET open=?3', u.id, b.slot, b.open ? 1 : 0)
+    return hours(u.id)
+  })
+  app.put('/api/me/cook/certificate', body({ issuer: str(100, 2), number: str(100, 1), expires: date }), async q => {
+    const u = user(q, 'cook'), b = q.body as { issuer: string; number: string; expires: string }
+    must(b.expires > new Date().toISOString().slice(0, 10), 'That certificate has expired. You need a current one.')
+    db.run('UPDATE cooks SET cert_issuer=?, cert_number=?, cert_expires=?, cert_verified=0 WHERE user_id=?', b.issuer.trim(), b.number.trim(), b.expires, u.id)
+    return me(u)
+  })
+  app.post('/api/me/cook/consent', body({ name: str(120, 2), version: str(40, 1) }), async q => {
+    const u = user(q, 'cook'), b = q.body as { name: string; version: string }
+    must(db.get('SELECT interview_passed p FROM cooks WHERE user_id=?', u.id)!.p, 'This step opens after your interview and trial cook.', 409)
+    db.run('UPDATE cooks SET consent_name=?, consent_at=?, consent_version=? WHERE user_id=?', b.name.trim(), new Date().toISOString(), b.version, u.id)
+    return me(u)
+  })
+
+  /* ---------- finding a cook, no account needed ---------- */
+  app.get('/api/cooks', query({ q: str(100), cuisine: str(60), state: str(2), date: str(10) }), async q => findCooks(db, q.query as Record<string, string>))
+  app.get('/api/cooks/:id', { schema: { params } }, async q => {
+    const c = cookPage(db, idOf(q))
+    must(c, 'We couldn’t find that cook.', 404)
+    return c
+  })
+
+  /* ---------- visits ---------- */
+  app.get('/api/bookings', async q => { const u = user(q, 'client', 'cook'); return list(db, u.id, u.role) })
+  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000) }), async q => {
+    const u = user(q, 'client')
+    return view(db, u.id, request(db, u.id, q.body as NewRequest))
+  })
+  app.get('/api/bookings/:id', { schema: { params } }, async q => view(db, user(q, 'client', 'cook').id, idOf(q)))
+  const owner = oneOf(['client', 'cook'])
+  app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
+    ...body({ slot, body: str(2000), dishId: { type: 'integer' }, name: str(80), servings: int(1, 60), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
+      kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, terms: { type: 'integer' } }, []).schema } },
+  async q => act(db, user(q, 'client', 'cook').id, idOf(q), (q.params as { action: string }).action, q.body as object))
+
+  /* ---------- the team's page ---------- */
+  app.get('/api/admin/cooks', async q => {
+    user(q, 'admin')
+    return db.all(`SELECT id, name, email FROM users WHERE role='cook' AND deleted=0 ORDER BY id DESC`).map(u => ({ ...u, cook: cookProfile(db, u.id) }))
+  })
+  app.patch('/api/admin/cooks/:id', { schema: { params, ...body({ certVerified: { type: 'boolean' }, interviewPassed: { type: 'boolean' }, suspended: { type: 'boolean' },
+    check: oneOf(['none', 'ordered', 'clear', 'review', 'notice_sent', 'rejected']) }, []).schema } }, async q => {
+    user(q, 'admin')
+    const id = idOf(q), b = q.body as { certVerified?: boolean; interviewPassed?: boolean; suspended?: boolean; check?: string }
+    const c = db.get('SELECT * FROM cooks WHERE user_id=?', id)
+    must(c, 'We couldn’t find that cook.', 404)
+    if (b.certVerified !== undefined) { must(!b.certVerified || c.cert_number, 'The cook hasn’t added a certificate yet.', 409); db.run('UPDATE cooks SET cert_verified=? WHERE user_id=?', Number(b.certVerified), id) }
+    if (b.interviewPassed !== undefined) db.run('UPDATE cooks SET interview_passed=? WHERE user_id=?', Number(b.interviewPassed), id)
+    if (b.suspended !== undefined) db.run('UPDATE cooks SET suspended=? WHERE user_id=?', Number(b.suspended), id)
+    if (b.check !== undefined) {
+      must(b.check === 'none' || c.consent_at, 'The cook has to give written consent before a check is ordered.', 409)
+      must(b.check !== 'rejected' || c.check_status === 'notice_sent', 'Send the report, the summary of rights and the first notice before rejecting a cook.', 409)
+      db.run('UPDATE cooks SET check_status=?, check_date=? WHERE user_id=?', b.check, b.check === 'clear' ? new Date().toISOString().slice(0, 10) : null, id)
+    }
+    return { id, cook: cookProfile(db, id) }
+  })
+  app.get('/api/admin/reports', async q => {
+    user(q, 'admin')
+    return db.all('SELECT r.id, r.booking_id bookingId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')
+      .map(r => ({ ...r, resolved: !!r.resolved }))
+  })
+  app.post('/api/admin/reports/:id/resolve', { schema: { params } }, async q => { user(q, 'admin'); db.run('UPDATE reports SET resolved=1 WHERE id=?', idOf(q)); return { ok: true } })
+
+  /* ---------- the website ---------- */
+  const site = !!o.web && existsSync(o.web)
+  if (site) await app.register(fastifyStatic, { root: o.web!, wildcard: false, setHeaders: (r, path) => { r.header('Cache-Control', /[/\\]_expo[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache') } })
+  app.setNotFoundHandler((q: FastifyRequest, r: FastifyReply) => {
+    if (!site || q.method !== 'GET' || q.url.startsWith('/api') || /\.\w+$/.test(q.url.split('?')[0]!)) return r.code(404).send({ error: 'Not found.' })
+    return r.header('Cache-Control', 'no-cache').sendFile('index.html')
+  })
+  return app
+}

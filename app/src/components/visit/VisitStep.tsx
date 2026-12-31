@@ -1,0 +1,63 @@
+import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot } from '@cook/shared'
+import type { CheckStage, Item, Step } from '@cook/shared'
+import { useRouter } from 'expo-router'
+import { View } from 'react-native'
+import { useSession } from '../../lib/session'
+import { useTheme } from '../../lib/theme'
+import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
+import { avoiding } from './types'
+import type { StepProps } from './types'
+
+const STAGES: Record<CheckStage, string> = { before: 'Before the visit', arrival: 'When you arrive', finish: 'Before you leave' }
+
+export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): void }) {
+  const { me } = useSession(), go = useRouter(), cook = b.role === 'cook'
+  const mine = b.items.filter(i => i.owner === b.role), theirs = b.items.filter(i => i.owner !== b.role)
+  const cookShops = b.items.some(i => i.kind === 'ingredient' && i.owner === 'cook')
+  const noAddress = !cook && !(me?.client?.street && me.client.zip), agreed = b.agreed.client && b.agreed.cook, going = b.status === 'booked'
+  const started = !!b.slot && localNow(b.zone) >= b.slot
+  const finished = CHECKLIST.filter(c => c.stage === 'finish').every(c => b.checks.includes(c.key))
+  return (
+    <Stack gap={18}>
+      <T size="heading">{b.status === 'completed' ? 'This visit is finished' : going ? 'The visit is booked' : 'Check everything once more'}</T>
+      <Panel>
+        <Fact name="When">{b.slot ? longSlot(b.slot) : 'Not agreed yet'}</Fact>
+        <Fact name="Where">{b.street ?? (cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>
+        {b.entryNotes ? <Fact name="Getting in">{b.entryNotes}</Fact> : null}
+        <Fact name="Dishes"><Stack gap={2}>{b.dishes.length ? b.dishes.map(d => <T bold key={d.id}>{d.name}, {d.servings} servings</T>) : <T bold>None yet</T>}</Stack></Fact>
+        <Fact name="Avoid">{avoiding(b)}</Fact>
+        {b.slot ? <Fact name="Eat by">{longDate(eatBy(b.slot))}</Fact> : null}
+        <Fact name={cook ? 'You earn' : 'Price'}>{`${dollars(b.rateCents * b.hours)} for ${b.hours} hours${cookShops ? ', plus the grocery receipt' : ''}`}</Fact>
+        {cook ? null : <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T>}
+      </Panel>
+      {b.status === 'planning' ? (cook ? <T soft>{agreed ? `Waiting for ${b.with} to book.` : 'The client books once you both agree to the list.'}</T>
+        : !agreed ? <Stack gap={8}><T>You can book once you both agree to the list of who brings what.</T><Row><Button label="Open the list" onPress={() => open('supplies')} /></Row></Stack>
+        : noAddress ? <Stack gap={8}><T>Add your street address so {b.with} can find you. Only a cook with a booked visit sees it.</T><Row><Button kind="main" label="Add my address" onPress={() => go.push('/account')} /></Row></Stack>
+        : <Row><Button kind="main" busy={busy} label="Book this visit" onPress={() => act('book', { terms: b.terms })} /></Row>) : null}
+      <Items title={cook ? 'You bring' : 'You have ready'} items={mine} {...{ b, act, busy }} tick={going} />
+      <Items title={cook ? `${b.with} has ready` : `${b.with} brings`} items={theirs} {...{ b, act, busy }} />
+      {going ? (['before', 'arrival', 'finish'] as const).map(stage => {
+        const lines = CHECKLIST.filter(x => x.stage === stage && x.who === b.role)
+        return lines.length ? <Stack key={stage} gap={2}><T size="heading">{STAGES[stage]}</T>{lines.map(l => <Tick key={l.key} label={l.text} on={b.checks.includes(l.key)} disabled={busy} onPress={() => act('check', { key: l.key, on: !b.checks.includes(l.key) })} />)}</Stack> : null
+      }) : null}
+      {going && cook ? <Row><Button kind="main" busy={busy} disabled={!started || !finished} label={!started ? 'Finish after the visit starts' : finished ? 'Finish the visit' : 'Tick every line to finish'} onPress={() => act('complete')} /></Row> : null}
+      {b.status === 'completed' && b.slot ? <Panel><T bold>Eat everything by {longDate(eatBy(b.slot))}</T><T>Reheat to 165°F, and keep the fridge at 40°F or below.</T></Panel> : null}
+    </Stack>
+  )
+}
+const STATES = { '': '', have: 'Ready', swapped: 'Swapped', missing: 'Couldn’t get it' }
+function Items({ title, items, b, act, busy, tick }: StepProps & { title: string; items: Item[]; tick?: boolean }) {
+  const c = useTheme()
+  return (
+    <Stack gap={4}>
+      <T size="heading">{title}</T>
+      {items.length ? items.map(i => (
+        <View key={i.id} style={{ paddingVertical: 8, borderBottomWidth: 1.5, borderColor: c.line, flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <T style={{ flexGrow: 1, flexBasis: 140 }}>{i.name}{i.qty ? `, ${i.qty}` : ''}</T>
+          {tick ? <Choices small label={i.name} value={i.state || null} onChange={s => { if (!busy) void act('itemState', { id: i.id, state: s === i.state ? '' : s }) }}
+              options={i.kind === 'ingredient' ? [{ value: 'have', label: 'Ready' }, { value: 'swapped', label: 'Swapped' }, { value: 'missing', label: 'Can’t get it' }] : [{ value: 'have', label: 'Ready' }]} />
+            : i.state && b.status === 'booked' ? <T bold bad={i.state === 'missing'}>{STATES[i.state]}</T> : null}
+        </View>)) : <T soft>Nothing</T>}
+    </Stack>
+  )
+}

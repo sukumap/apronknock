@@ -1,0 +1,181 @@
+/** Rules and types used by the server, the website and the phone apps. */
+
+/** The name people see. The phone apps also read it from app/app.json. */
+export const APP_NAME = 'ApronKnock'
+
+export type Role = 'client' | 'cook'
+export type AnyRole = Role | 'admin'
+export const other = (r: Role): Role => (r === 'client' ? 'cook' : 'client')
+
+/* ---------- business rules that are easy to change ---------- */
+
+/** Length of every visit. */
+export const VISIT_HOURS = 3
+/** The hours a visit can start, in the cook's local time. */
+export const START_HOURS = [9, 13, 17] as const
+/** How far ahead clients can book. */
+export const DAYS_AHEAD = 14
+/** How many times a client may offer in one request. */
+export const MAX_OFFERS = 3
+/** "Eat by" is this many days after the visit. */
+export const KEEP_DAYS = 2
+/** A background check has to be repeated after this long. */
+export const CHECK_VALID_DAYS = 365
+
+/**
+ * What every visit needs apart from ingredients, and who brings it unless the pair changes it.
+ * `touchesFood` items always come from the client's kitchen when someone has an allergy.
+ */
+export const BASE_UTENSILS: { name: string; owner: Role; touchesFood?: boolean }[] = [
+  { name: 'Pots and pans', owner: 'client', touchesFood: true },
+  { name: 'Cutting boards', owner: 'client', touchesFood: true },
+  { name: 'Knives and peeler', owner: 'cook', touchesFood: true },
+  { name: 'Food thermometer', owner: 'cook' },
+  { name: 'Labels', owner: 'cook' },
+  { name: 'Containers with lids', owner: 'client' },
+]
+
+/** The nine major US food allergens (FDA). */
+export const ALLERGENS = ['Milk', 'Eggs', 'Fish', 'Shellfish', 'Tree nuts', 'Peanuts', 'Wheat', 'Soy', 'Sesame'] as const
+
+export type CheckStage = 'before' | 'arrival' | 'finish'
+export const CHECKLIST: { key: string; who: Role; stage: CheckStage; text: string }[] = [
+  { key: 'c-basics', who: 'client', stage: 'before', text: 'Oil, salt, pepper and everyday spices are at home' },
+  { key: 'c-appliances', who: 'client', stage: 'before', text: 'Stove, oven and fridge are working' },
+  { key: 'c-cold', who: 'client', stage: 'before', text: 'Cold groceries are in the fridge, and frozen meat is thawing there' },
+  { key: 'c-labels', who: 'client', stage: 'before', text: 'Food labels are checked against the allergy list' },
+  { key: 'c-space', who: 'client', stage: 'before', text: 'There is fridge space for the finished food' },
+  { key: 'c-entry', who: 'client', stage: 'before', text: 'The cook knows about entry, parking and pets' },
+  { key: 'k-read', who: 'cook', stage: 'before', text: 'I read the allergies and the client’s list' },
+  { key: 'k-kit', who: 'cook', stage: 'before', text: 'Everything I bring is clean and packed' },
+  { key: 'k-ingredients', who: 'cook', stage: 'arrival', text: 'Ingredients and dates match the list' },
+  { key: 'k-labels', who: 'cook', stage: 'arrival', text: 'Food labels are checked again for allergens' },
+  { key: 'k-fridge', who: 'cook', stage: 'finish', text: 'Food is in shallow containers and in the fridge within 2 hours of cooking' },
+  { key: 'k-label', who: 'cook', stage: 'finish', text: 'Each container shows the dish, date cooked, allergens and eat-by date' },
+  { key: 'k-reheat', who: 'cook', stage: 'finish', text: 'I left the note to reheat food to 165°F' },
+  { key: 'k-clean', who: 'cook', stage: 'finish', text: 'The kitchen and tools are clean, and leftover ingredients stay with the client' },
+]
+
+/* ---------- places and times ---------- */
+
+export const ZONES: Record<string, string> = {
+  'America/New_York': 'Eastern', 'America/Chicago': 'Central', 'America/Denver': 'Mountain',
+  'America/Phoenix': 'Arizona', 'America/Los_Angeles': 'Pacific', 'America/Anchorage': 'Alaska', 'Pacific/Honolulu': 'Hawaii',
+}
+const E = 'America/New_York', C = 'America/Chicago', M = 'America/Denver', P = 'America/Los_Angeles'
+/** Every state with the time zone most of it uses. Cooks can correct the zone in their profile. */
+export const STATES: Record<string, string> = {
+  AL: C, AK: 'America/Anchorage', AZ: 'America/Phoenix', AR: C, CA: P, CO: M, CT: E, DE: E, DC: E, FL: E, GA: E,
+  HI: 'Pacific/Honolulu', ID: M, IL: C, IN: E, IA: C, KS: C, KY: E, LA: C, ME: E, MD: E, MA: E, MI: E, MN: C, MS: C,
+  MO: C, MT: M, NE: C, NV: P, NH: E, NJ: E, NM: M, NY: E, NC: E, ND: C, OH: E, OK: C, OR: P, PA: E, RI: E, SC: E,
+  SD: C, TN: C, TX: C, UT: M, VT: E, VA: E, WA: P, WV: E, WI: C, WY: M,
+}
+
+/** A visit time is local wall time at the client's home, written "2027-01-05T09". */
+export type Slot = string
+const pad = (n: number) => String(n).padStart(2, '0')
+export const slotOf = (date: string, hour: number): Slot => `${date}T${pad(hour)}`
+export const slotDate = (s: Slot) => s.slice(0, 10)
+export const slotHour = (s: Slot) => Number(s.slice(11, 13))
+
+/** The current local time in a zone, in a form that sorts together with slots. */
+export function localNow(zone: string, at: Date = new Date()): Slot {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+  }).formatToParts(at).map(x => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}T${p.hour}`
+}
+export function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+/** 0 is Sunday. */
+export const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay()
+/** The dates clients can book: tomorrow onwards. */
+export const bookableDates = (zone: string, at?: Date) =>
+  Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(slotDate(localNow(zone, at)), i + 1))
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+export const WEEKDAYS = DAYS
+export const longDate = (d: string) => `${DAYS[weekday(d)]}, ${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`
+export const shortDate = (d: string) => `${DAYS[weekday(d)]!.slice(0, 3)}, ${MONTHS[Number(d.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(d.slice(8, 10))}`
+export const hourName = (h: number) => (h === 12 ? 'noon' : `${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}`)
+export const hourRange = (h: number) => `${hourName(h)} to ${hourName(h + VISIT_HOURS)}`
+export const longSlot = (s: Slot) => `${longDate(slotDate(s))}, ${hourRange(slotHour(s))}`
+export const shortSlot = (s: Slot) => `${shortDate(slotDate(s))}, ${hourName(slotHour(s))}`
+export const eatBy = (s: Slot) => addDays(slotDate(s), KEEP_DAYS)
+export const dollars = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
+
+/* ---------- what the API returns ---------- */
+
+export interface Dish { id: number; name: string; ingredients: string[]; utensils: string[] }
+
+export interface CookCard {
+  id: number; name: string; city: string; state: string; cuisine: string; bio: string
+  rateCents: number; years: number; travel: string; dishes: Dish[]; nextOpen: Slot | null
+  /** The month and year the check finished, never what it contained. */
+  checkedOn: string | null; foodCertificate: boolean
+}
+export interface CookPage extends CookCard { zone: string; dates: string[]; open: Slot[] }
+
+export type CheckStatus = 'none' | 'ordered' | 'clear' | 'review' | 'notice_sent' | 'rejected'
+export interface Screening {
+  profileReady: boolean
+  certIssuer: string; certNumber: string; certExpires: string; certVerified: boolean
+  interviewPassed: boolean
+  consentName: string; consentAt: string | null; consentVersion: string
+  check: CheckStatus; checkDate: string | null
+  suspended: boolean
+  /** True when clients can find and book this cook. */
+  listed: boolean
+}
+export interface ClientProfile { street: string; city: string; state: string; zip: string; entryNotes: string }
+export interface CookProfile {
+  city: string; state: string; zone: string; cuisine: string; bio: string; rateCents: number; years: number; travel: string
+  dishes: Dish[]; screening: Screening
+}
+export interface Me { id: number; role: AnyRole; name: string; email: string; client?: ClientProfile; cook?: CookProfile }
+
+export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
+export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
+export interface BookingDish { id: number; name: string; servings: number; by: Role; agreed: boolean }
+export type ItemState = '' | 'have' | 'swapped' | 'missing'
+export interface Item { id: number; kind: 'ingredient' | 'utensil'; name: string; qty: string; owner: Role; locked: boolean; state: ItemState }
+export interface Message { id: number; by: Role | null; body: string; at: string }
+export interface BookingSummary {
+  id: number; status: BookingStatus; with: string; slot: Slot | null; offered: Slot[]; counter: Slot | null
+  city: string; state: string; unread: number; turn: Turn | null
+}
+export interface Booking extends BookingSummary {
+  role: Role; clientName: string; cookName: string; cookId: number
+  people: number; allergens: string[]; avoid: string; hasAllergy: boolean
+  rateCents: number; hours: number; zone: string
+  /** Only sent to the cook once the visit is booked. */
+  street: string | null; entryNotes: string | null
+  dishes: BookingDish[]; items: Item[]; agreed: Record<Role, boolean>
+  /** Goes up whenever dishes or items change. Agreeing and booking must quote the version on screen. */
+  terms: number
+  checks: string[]; messages: Message[]
+  /** Times the cook could suggest instead. Only sent to the cook. */
+  alternatives: Slot[]
+}
+
+/* ---------- whose turn it is ---------- */
+
+export type Step = 'time' | 'dishes' | 'supplies' | 'book'
+export interface Turn { who: Role; text: string; step: Step }
+export function turnOf(b: {
+  status: BookingStatus; dishes: { by: Role; agreed: boolean }[]; agreed: Record<Role, boolean>
+}): Turn | null {
+  if (b.status === 'requested') return { who: 'cook', text: 'Choose one of the times', step: 'time' }
+  if (b.status === 'countered') return { who: 'client', text: 'Answer the suggested time', step: 'time' }
+  if (b.status !== 'planning') return null
+  if (!b.dishes.length) return { who: 'client', text: 'Suggest a dish', step: 'dishes' }
+  const waiting = b.dishes.find(d => !d.agreed)
+  if (waiting) return { who: other(waiting.by), text: 'Answer the suggested dish', step: 'dishes' }
+  if (!b.agreed.cook) return { who: 'cook', text: 'Check the list and agree to it', step: 'supplies' }
+  if (!b.agreed.client) return { who: 'client', text: 'Check the list and agree to it', step: 'supplies' }
+  return { who: 'client', text: 'Book the visit', step: 'book' }
+}
