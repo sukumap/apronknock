@@ -87,5 +87,5 @@ export function sitemap(db: Db, base: string): string {
 }
 /** Search engines stay out of everything personal. Until the website has its own address, they stay out completely. */
 export const robots = (base: string | undefined) => (base
-  ? `User-agent: *\n${['/visits', '/account', '/admin', '/pay', '/payments', '/profile', '/hours', '/approval', '/consent', '/preview', '/questions', '/shopping', '/labels', '/earnings', '/reset', '/forgot', '/login', '/signup'].map(p => `Disallow: ${p}\n`).join('')}Sitemap: ${base}/sitemap.xml\n`
+  ? `User-agent: *\n${['/visits', '/account', '/admin', '/pay', '/payments', '/profile', '/hours', '/approval', '/consent', '/preview', '/questions', '/alerts', '/shopping', '/labels', '/earnings', '/reset', '/forgot', '/login', '/signup'].map(p => `Disallow: ${p}\n`).join('')}Sitemap: ${base}/sitemap.xml\n`
   : 'User-agent: *\nDisallow: /\n')

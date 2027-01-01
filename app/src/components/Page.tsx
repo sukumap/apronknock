@@ -7,8 +7,9 @@ import { useCallback, useRef, useState } from 'react'
 import type { ComponentRef, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useNotices } from '../lib/notices'
 import { useSession } from '../lib/session'
-import { look, useTheme, useWide } from '../lib/theme'
+import { font, useTheme, useWide } from '../lib/theme'
 import { T, Waiting } from './ui'
 
 const LINKS: Record<AnyRole | 'guest', { href: Href; label: string }[]> = {
@@ -26,14 +27,23 @@ function Nav({ bottom }: { bottom?: boolean }) {
         const here = path === l.href || path.startsWith(`${String(l.href)}/`)
         return (
           <Link key={l.label} href={l.href} asChild>
-            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? (bottom ? c.act : look.bar.on) : 'transparent' }])}>
-              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={bottom ? c.ink : look.bar.ink} numberOfLines={1}>{l.label}</T>
+            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? (bottom ? c.act : c.saffron) : 'transparent' }])}>
+              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={c.ink} numberOfLines={1}>{l.label}</T>
             </Pressable>
           </Link>
         )
       })}
     </View>
   )
+}
+
+/** Leads to the alerts, with the number of new ones. */
+function Bell() {
+  const { me } = useSession(), n = useNotices().data?.unread ?? 0, here = usePathname() === '/alerts', c = useTheme()
+  if (!me) return null
+  return <Link href="/alerts" asChild><Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([s.link, { flexDirection: 'row', alignItems: 'center', gap: 7, borderColor: here ? c.saffron : 'transparent' }])}>
+    <T bold>Alerts</T>{n ? <View style={{ backgroundColor: c.saffron, borderRadius: 11, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}><T bold size="small" maxFontSizeMultiplier={1.2} color={c.onSaffron}>{n > 99 ? '99+' : n}</T></View> : null}
+  </Pressable></Link>
 }
 
 const FOOT: { href: Href; label: string }[] = [{ href: '/ideas', label: 'Meal ideas' }, { href: '/how-it-works', label: 'How it works' }, { href: '/benefits', label: 'Benefits' }, { href: '/faq', label: 'Questions and answers' }, { href: '/cook-with-us', label: 'Cook with us' }, { href: '/contact', label: 'Contact' }, { href: '/privacy', label: 'Privacy' }, { href: '/terms', label: 'Terms' }, { href: '/credits', label: 'Photo credits' }]
@@ -75,10 +85,10 @@ export function Page({ title, children, full, foot, narrow, bare, role }: Props)
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {Platform.OS === 'web' ? <Head><title>{`${title} | ${APP_NAME}`}</title></Head> : null}
       {Platform.OS === 'web' ? <Skip go={go} /> : null}
-      <View role="banner" style={{ backgroundColor: look.bar.bg, paddingTop: edge.top, borderBottomWidth: look.bar.edge === look.bar.bg ? 0 : 1, borderColor: look.bar.edge }}>
+      <View role="banner" style={{ backgroundColor: c.bar, paddingTop: edge.top, borderBottomWidth: 1, borderColor: c.line }}>
         <View style={s.bar}>
-          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color={look.bar.ink} style={{ fontSize: 21, lineHeight: 26, fontFamily: look.fonts.head }}>{APP_NAME}</T></Pressable></Link>
-          {wide ? <Nav /> : null}
+          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color={c.onHero} style={{ fontSize: 21, lineHeight: 26, fontFamily: font.head }}>{APP_NAME}</T></Pressable></Link>
+          <View style={{ flexDirection: 'row', gap: 4 }}>{wide ? <Nav /> : null}<Bell /></View>
         </View>
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

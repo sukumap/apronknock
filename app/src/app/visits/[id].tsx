@@ -1,4 +1,4 @@
-import { OPEN_STATUSES } from '@cook/shared'
+import { OPEN_STATUSES, dollars } from '@cook/shared'
 import type { Booking, Step } from '@cook/shared'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
@@ -70,7 +70,8 @@ export default function Visit() {
 function Endings({ b, act, busy }: StepProps) {
   const [open, setOpen] = useState<'' | 'cancel' | 'report'>(''), [text, setText] = useState(''), [sent, setSent] = useState(false)
   const canCancel = OPEN_STATUSES.includes(b.status) && !(b.role === 'cook' && b.status === 'requested')
-  if (open === 'cancel' && canCancel) return <Panel><T bold>Cancel this visit?</T><T>{b.with} will see that it is cancelled. You can’t undo this.</T><Row><Button kind="bad" busy={busy} label="Yes, cancel it" onPress={() => { void act('cancel'); setOpen('') }} /><Button label="Keep the visit" onPress={() => setOpen('')} /></Row></Panel>
+  const costs = b.role === 'client' && b.late?.now ? b.late.cents : 0
+  if (open === 'cancel' && canCancel) return <Panel><T bold>Cancel this visit?</T><T>{b.with} will see that it is cancelled. You can’t undo this.</T>{costs ? <T bold bad>It starts in less than {b.late!.hours} hours, so you pay {dollars(costs)}. All of it goes to the cook.</T> : b.role === 'cook' && b.status === 'booked' ? <T>{b.with} pays nothing. If you only need another time, ask to move the visit instead.</T> : null}{b.late && b.role === 'client' && !costs ? <T>You pay nothing for this.</T> : null}<Row><Button kind="bad" busy={busy} label={costs ? `Cancel and pay ${dollars(costs)}` : 'Yes, cancel it'} onPress={() => { void act('cancel', costs ? { sure: true } : {}); setOpen('') }} /><Button label="Keep the visit" onPress={() => setOpen('')} /></Row></Panel>
   if (open === 'report') return (
     <Panel>
       <Field label="What went wrong?" value={text} onChangeText={setText} multiline maxLength={2000} help={`Only our team sees this, not ${b.with}. If someone is in danger, call 911 first.`} />

@@ -6,10 +6,10 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
-import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MAX_TIP, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import type { AnyRole, Me, Notices, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
-import { act, cancelAll, costs, list, request, view } from './bookings.ts'
+import { act, cancelAll, closeOld, costs, list, request, today, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
 import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
@@ -19,9 +19,11 @@ import { Oops, must } from './errors.ts'
 import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 import { inviteOf, inviterId, inviterName } from './invites.ts'
-import { earnings, teamNumbers } from './numbers.ts'
+import { earningLines, earnings, teamNumbers } from './numbers.ts'
 import { placeOf } from './places.ts'
+import { remind } from './reminders.ts'
 import { askReset, finishReset } from './reset.ts'
+import { decideReview, teamReviews } from './reviews.ts'
 import { topUp } from './series.ts'
 import { robots, seenAt, sitemap, withText } from './share.ts'
 import type { Forecast } from './weather.ts'
@@ -68,7 +70,8 @@ export async function buildApp(db: Db, o: Options = {}) {
   const app = Fastify({ logger: o.log ? { level: 'warn' } : false, trustProxy: o.trustProxy ?? false, bodyLimit: 100_000,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: true } } })
   if (o.origins?.length) await app.register(cors, { origin: o.origins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] })
-  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', errorResponseBuilder: () => new Oops(429, 'Too many tries. Wait a minute and try again.') })
+  // The website's own files don't count: one page loads dozens of them, and a whole office can share one address.
+  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', allowList: q => q.method === 'GET' && /^\/(_expo|assets)\//.test(q.url), errorResponseBuilder: () => new Oops(429, 'Too many tries. Wait a minute and try again.') })
   const payMode = o.practicePayments === false ? 'off' : 'practice'
   const mail = () => { if (o.mailer) void sendWaiting(db, o.mailer).catch(e => app.log.error(e)) }
   const strict = { config: { rateLimit: { max: o.limitSignIns ?? 10, timeWindow: '1 minute' } } }
@@ -100,7 +103,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   }
   const idOf = (q: FastifyRequest) => (q.params as { id: number }).id
   const me = (u: Row): Me => {
-    const base = { id: u.id, role: u.role, name: u.name, email: u.email, alerts: !!u.alerts }
+    const base = { id: u.id, role: u.role, name: u.name, email: u.email, alerts: !!u.alerts, phone: JSON.parse(u.phone) }
     if (u.role === 'cook') return { ...base, cook: cookProfile(db, u.id) }
     if (u.role === 'admin') return base
     const c = db.get('SELECT * FROM clients WHERE user_id=?', u.id)!
@@ -158,15 +161,16 @@ export async function buildApp(db: Db, o: Options = {}) {
     must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
     must(u.role !== 'client' || !db.get(`SELECT 1 FROM payments WHERE client_id=? AND status IN ('due','failed')`, u.id), 'Pay for your last visit first. You can do that on the Payments page.', 409)
     db.tx(() => {
-      cancelAll(db, u.id, u.role)
+      cancelAll(db, u.id, u.role, payMode)
       // Past visits belong to the other person too, so the row stays without anything that identifies its owner.
       db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='', invite=NULL WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
       db.run('DELETE FROM sessions WHERE user_id=?', u.id)
       db.run('DELETE FROM emails WHERE user_id=?', u.id)
+      db.run('DELETE FROM notices WHERE user_id=?', u.id)
       db.run('DELETE FROM waitlist WHERE email=?', u.email)
       db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, zip='', allergens='[]', avoid='' WHERE client_id=?`, u.id)
-      if (u.role === 'client') db.run(`UPDATE reviews SET body='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
+      if (u.role === 'client') db.run(`UPDATE reviews SET body='', ask='', reply='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
     })
     return { ok: true }
   })
@@ -187,6 +191,15 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/me/client/forget', async q => { const u = user(q, 'client'); db.run('UPDATE clients SET household=NULL WHERE user_id=?', u.id); return me(u) })
   app.put('/api/me/alerts', body({ on: { type: 'boolean' } }), async q => { db.run('UPDATE users SET alerts=? WHERE id=?', Number((q.body as { on: boolean }).on), user(q, 'client', 'cook').id); return me(userFor(db, tokenOf(q))!) })
+  app.put('/api/me/phone', body({ kinds: list_(oneOf(NOTICE_KINDS.map(k => k.kind)), 3) }), async q => { db.run('UPDATE users SET phone=? WHERE id=?', JSON.stringify((q.body as { kinds: string[] }).kinds), user(q).id); return me(userFor(db, tokenOf(q))!) })
+  app.get('/api/me/notices', async (q): Promise<Notices> => {
+    const u = user(q)
+    return { unread: db.get('SELECT count(*) n FROM notices WHERE user_id=? AND seen=0', u.id)!.n,
+      list: db.all('SELECT * FROM notices WHERE user_id=? ORDER BY id DESC LIMIT 50', u.id).map(n => ({ id: n.id, kind: n.kind, text: n.text, path: n.path, at: `${n.at.replace(' ', 'T')}Z`, seen: !!n.seen, phone: !!n.phone })) }
+  })
+  app.post('/api/me/notices/read', body({ id: { type: 'integer' } }), async q => { db.run('UPDATE notices SET seen=1 WHERE user_id=? AND id<=?', user(q).id, (q.body as { id: number }).id); return { ok: true } })
+  /** Whoever has a page open knows what the alerts about it say. */
+  const opened = (q: FastifyRequest, path: string) => db.run('UPDATE notices SET seen=1 WHERE user_id=? AND path=? AND seen=0', user(q).id, path)
   // Only while no email company is connected. Real emails belong in the person's inbox.
   app.get('/api/me/emails', async q => {
     const u = user(q, 'client', 'cook')
@@ -296,7 +309,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     mail()
     return talk(db, u.id, id)
   })
-  app.get('/api/talks/:id', { schema: { params } }, async q => talk(db, user(q, 'client', 'cook').id, idOf(q)))
+  app.get('/api/talks/:id', { schema: { params } }, async q => { const t = talk(db, user(q, 'client', 'cook').id, idOf(q)); opened(q, `/questions/${t.id}`); return t })
   app.post('/api/talks/:id/message', { schema: { params, ...body({ body: str(2000) }).schema } }, async q => { const u = user(q, 'client', 'cook'); write(db, u.id, idOf(q), (q.body as { body: string }).body); mail(); return talk(db, u.id, idOf(q)) })
   app.post('/api/talks/:id/read', { schema: { params, ...body({ id: { type: 'integer' } }).schema } }, async q => { const u = user(q, 'client', 'cook'); readTalk(db, u.id, idOf(q), (q.body as { id: number }).id); return talk(db, u.id, idOf(q)) })
   app.post('/api/talks/:id/report', { schema: { params, ...body({ body: str(2000) }).schema } }, async q => { const u = user(q, 'client', 'cook'); reportTalk(db, u.id, idOf(q), (q.body as { body: string }).body); return talk(db, u.id, idOf(q)) })
@@ -309,12 +322,12 @@ export async function buildApp(db: Db, o: Options = {}) {
     mail()
     return view(db, u.id, id, payMode)
   })
-  app.get('/api/bookings/:id', { schema: { params } }, async q => view(db, user(q, 'client', 'cook').id, idOf(q), payMode))
+  app.get('/api/bookings/:id', { schema: { params } }, async q => { const b = view(db, user(q, 'client', 'cook').id, idOf(q), payMode); opened(q, `/visits/${b.id}`); return b })
   app.get('/api/bookings/:id/costs', { schema: { params } }, async q => costs(db, user(q, 'cook').id, idOf(q), o.forecast))
   const owner = oneOf(['client', 'cook'])
   app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
     ...body({ slot, body: str(2000), dish: str(40), stars: int(1, 5), method: { type: 'integer' }, name: str(80), servings: int(1, 60), hours: oneOf(LENGTHS.map(l => l.hours)), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
-      kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, sure: { type: 'boolean' }, terms: { type: 'integer' }, every: oneOf([1, 2]) }, []).schema } },
+      kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, sure: { type: 'boolean' }, cents: int(0, MAX_TIP), terms: { type: 'integer' }, every: oneOf([1, 2]) }, []).schema } },
   async q => {
     const u = user(q, 'client', 'cook')
     act(db, u.id, idOf(q), (q.params as { action: string }).action, q.body as object, payMode)
@@ -333,7 +346,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/me/payments/methods/:id/remove', { schema: { params } }, async q => { const u = user(q, 'client'); removeMethod(db, u.id, idOf(q)); return paymentsFor(db, u.id, 'client', payMode) })
   // Visits nobody marked as finished end by themselves, and a payment company can be out of reach for a while.
-  const timer = setInterval(() => { topUp(db, payMode); mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
+  const timer = setInterval(() => { closeOld(db); topUp(db, payMode); remind(db); mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
   timer.unref()
   app.addHook('onClose', async () => clearInterval(timer))
 
@@ -341,6 +354,14 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.get('/api/admin/cooks', async q => {
     user(q, 'admin')
     return db.all(`SELECT id, name, email FROM users WHERE role='cook' AND deleted=0 ORDER BY id DESC`).map(u => ({ ...u, cook: cookProfile(db, u.id) }))
+  })
+  app.get('/api/admin/today', async q => { user(q, 'admin'); return today(db) })
+  app.get('/api/admin/reviews', async q => { user(q, 'admin'); return teamReviews(db) })
+  app.post('/api/admin/reviews/:id', { schema: { params, ...body({ hidden: oneOf(['', ...HIDE_KEYS]) }).schema } }, async q => {
+    user(q, 'admin')
+    decideReview(db, idOf(q), (q.body as { hidden: string }).hidden)
+    mail()
+    return teamReviews(db)
   })
   app.patch('/api/admin/cooks/:id', { schema: { params, ...body({ certVerified: { type: 'boolean' }, interviewPassed: { type: 'boolean' }, suspended: { type: 'boolean' },
     check: oneOf(['none', 'ordered', 'clear', 'review', 'notice_sent', 'rejected']) }, []).schema } }, async q => {
@@ -362,6 +383,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.get('/api/me/invite', async q => inviteOf(db, user(q, 'client', 'cook').id))
   app.get('/api/invites/:code', { ...strict, schema: { params: { type: 'object', properties: { code: str(40) } } } }, async q => ({ name: inviterName(db, (q.params as { code: string }).code) }))
   app.get('/api/me/earnings', async q => earnings(db, user(q, 'cook').id, payMode))
+  app.get('/api/me/earnings/lines', async q => earningLines(db, user(q, 'cook').id))
   app.get('/api/admin/reports', async q => {
     user(q, 'admin')
     return db.all('SELECT r.id, r.booking_id bookingId, r.talk_id talkId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')

@@ -1,4 +1,4 @@
-import { CUISINES, KEEP_DAYS, MAX_COOKS, MAX_OFFERS, lengthsText } from '@cook/shared'
+import { CUISINES, KEEP_DAYS, LATE_CANCEL_HOURS, LATE_CANCEL_IS_EXAMPLE, LATE_CANCEL_PERCENT, MAX_COOKS, MAX_OFFERS, lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -17,10 +17,11 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
     ['Can I book the same cook again?', 'Yes. Open a finished visit and choose to book again. It starts with the same dishes and number of people. You can also save a cook as a favorite.'],
     ['Can a cook come every week?', 'Yes. Once a visit is booked, open it and choose to make it regular, every week or every two weeks. When the cook agrees, each visit is booked for you with the same dishes and price. You can change or cancel any single visit, or end the regular visits, at any time.'],
     ['Where can I book?', 'The app is made for the whole United States. We are starting in the suburbs of Detroit, so that is where you will find cooks first.'],
-    ['Can I change or cancel a visit?', 'Yes. Either of you can ask to move the visit to another of the cook’s open times, and it moves when the other person agrees. If you change a dish or the list, you both agree again and you book again. You can cancel any visit before it is finished, and you are not charged for it. Please tell the cook as early as you can.'],
+    ['Can I change or cancel a visit?', 'Yes. Either of you can ask to move the visit to another of the cook’s open times, and it moves when the other person agrees. If you change a dish or the list, you both agree again and you book again.'],
+    ['What does it cost to cancel?', `Nothing until ${LATE_CANCEL_HOURS} hours before a booked visit. If a client cancels later than that, they pay ${LATE_CANCEL_PERCENT}% of the cook’s price, and all of it goes to the cook, who kept the time free.${LATE_CANCEL_IS_EXAMPLE ? ' These numbers are examples for practice mode, and not decided yet.' : ''} If the cook cancels, the client pays nothing.`],
   ]],
   ['Food and ingredients', [
-    ['Who buys the ingredients?', 'You do. The app makes a shopping list from the dishes that you can print or send, and you have everything ready before the cook arrives. If you both agree, the cook can bring some items instead.'],
+    ['Who buys the ingredients?', 'You do. The app makes a shopping list from the dishes, sorted the way a store is laid out. You can tick things off, print it, send it, or copy it into your store’s app, and you have everything ready before the cook arrives. If you both agree, the cook can bring some items instead.'],
     ['What does the cook bring?', 'A small kit: knives, a peeler, a food thermometer and labels. You provide pots, pans, cutting boards and containers. If anyone at home has a food allergy, the cook uses your knives and tools for everything that touches food.'],
     ['What if someone has an allergy?', 'Say so when you send your request. The cook sees it before choosing a time, and both of you check the food labels against it. The app also warns you both when a dish may contain something you avoid, but it only knows common words and can miss things. No warning doesn’t mean a dish is safe. We can’t promise a kitchen free of allergens, so talk to the cook first if the allergy is severe.'],
     ['Can I find a cook for my diet?', 'Yes. Choose a diet on Find a cook. Cooks tell us which diets they cook for and we don’t check it, so talk to the cook about what matters to you. Halal and kosher here don’t mean a certified kitchen.'],
@@ -28,7 +29,9 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ]],
   ['Safety and trust', [
     ['How are cooks checked?', 'Every cook shows a current food safety certificate, does an interview and a trial cook, and completes an identity and criminal record check. The check is repeated every year. The cook’s page says when it was done.'],
+    ['How do I know the right person is at the door?', 'Your booked visit shows the cook’s photo and a number that only you two have. Ask for the number before you open. The cook checks in and out in the app, and you see when.'],
     ['Who can leave a review?', 'Only a client whose visit with that cook is finished. Each visit gets one review.'],
+    ['Do you remove bad reviews?', 'No. A cook can answer a review in public. Our team hides one only when it is abusive, clearly false, shares private information or isn’t about the visit, and then tells the person who wrote it why.'],
     ['Who sees my address?', 'Only the cook you booked, and only from booking until the visit is over. Before that they see your town.'],
     ['What if something goes wrong?', 'Open the visit and choose “Report a problem”. Only our team reads it. If someone is in danger, call 911 first.'],
     ['Are cooks insured and licensed?', 'We are still settling the insurance and licence rules for each state. We will put the answer here before we open.'],
@@ -37,6 +40,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
     ['What does a visit cost?', `Each cook sets an hourly price, and you see the total for the length you choose before you book. You pay for groceries yourself.`],
     ['What does one meal cost?', 'The cook’s page shows an estimate for the number of people and the length you choose. Groceries are not in it.'],
     ['How can I pay?', 'Credit or debit card, Apple Pay, Google Pay, PayPal or a US bank account. The app is in practice mode for now, so no real money moves.'],
+    ['Should I tip?', 'It is up to you. After a finished visit you can leave a tip in the app, and all of it goes to the cook.'],
     ['When am I charged?', 'After the visit is finished. You choose how to pay when you book. If a payment fails, you can choose another way to pay.'],
   ]],
   ['Cooking with us', [

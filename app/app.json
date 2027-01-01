@@ -8,14 +8,14 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": { "supportsTablet": true, "bundleIdentifier": "com.example.apronknock", "config": { "usesNonExemptEncryption": false } },
-    "android": { "package": "com.example.apronknock", "adaptiveIcon": { "backgroundColor": "#ffc531", "foregroundImage": "./assets/icon-foreground.png" } },
+    "android": { "package": "com.example.apronknock", "adaptiveIcon": { "backgroundColor": "#dcf0cf", "foregroundImage": "./assets/icon-foreground.png" } },
     "web": { "output": "single", "favicon": "./assets/favicon.png", "name": "ApronKnock" },
     "plugins": [
       ["expo-router", { "root": "./src/app" }],
       "expo-secure-store",
       ["expo-image-picker", { "photosPermission": "Choose photos of the dishes you cook.", "cameraPermission": false, "microphonePermission": false }],
       "expo-font",
-      ["expo-splash-screen", { "image": "./assets/icon-foreground.png", "backgroundColor": "#ffc531", "imageWidth": 220 }]
+      ["expo-splash-screen", { "image": "./assets/icon-foreground.png", "backgroundColor": "#dcf0cf", "imageWidth": 220 }]
     ]
   }
 }

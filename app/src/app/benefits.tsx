@@ -7,7 +7,7 @@ import { Page } from '../components/Page'
 import { Button, Choices, Panel, Row, Stack, T } from '../components/ui'
 import { useLoad } from '../lib/hooks'
 import { useSession } from '../lib/session'
-import { round, useTheme, useWide } from '../lib/theme'
+import { corner, useTheme, useWide } from '../lib/theme'
 
 type Point = [title: string, text: string]
 const CLIENT: Point[] = [
@@ -41,7 +41,7 @@ export default function Benefits() {
       </Stack>
 
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 48 : 18, paddingVertical: wide ? 20 : 8 }}>
-        <Image role="img" source={require('../../assets/home/dinner.jpg')} alt="A family table with bread rolls, meat and side dishes" aria-label="A family table with bread rolls, meat and side dishes" resizeMode="cover" style={wide ? { width: 360, height: 430, borderRadius: round(14) } : { width: '100%', height: 220, borderRadius: round(14) }} />
+        <Image role="img" source={require('../../assets/home/dinner.jpg')} alt="A family table with bread rolls, meat and side dishes" aria-label="A family table with bread rolls, meat and side dishes" resizeMode="cover" style={wide ? { width: 360, height: 430, borderRadius: corner.card } : { width: '100%', height: 220, borderRadius: corner.card }} />
         <Stack gap={22} style={wide ? { flex: 1 } : undefined}>
           <T size="title" aria-level={2}>If you want home-cooked food</T>
           {points(CLIENT)}
@@ -59,7 +59,7 @@ export default function Benefits() {
       </Panel> : null}
 
       <View style={{ flexDirection: wide ? 'row-reverse' : 'column', gap: wide ? 48 : 18, paddingVertical: wide ? 34 : 14 }}>
-        <Image role="img" source={require('../../assets/home/apron.jpg')} alt="A cook in a dark red apron with crossed arms" aria-label="A cook in a dark red apron with crossed arms" resizeMode="cover" style={wide ? { width: 360, height: 430, borderRadius: round(14) } : { width: '100%', height: 260, borderRadius: round(14) }} />
+        <Image role="img" source={require('../../assets/home/apron.jpg')} alt="A cook in a dark red apron with crossed arms" aria-label="A cook in a dark red apron with crossed arms" resizeMode="cover" style={wide ? { width: 360, height: 430, borderRadius: corner.card } : { width: '100%', height: 260, borderRadius: corner.card }} />
         <Stack gap={22} style={wide ? { flex: 1 } : undefined}>
           <T size="title" aria-level={2}>If you love to cook</T>
           {points(COOK)}

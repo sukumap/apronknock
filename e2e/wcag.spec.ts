@@ -7,7 +7,7 @@ const PASSWORD = 'try-the-app-2027'
 const PAGES: Record<string, string[]> = {
   guest: ['/', '/cooks', '/cuisine/mexican', '/city/troy-mi', '/ideas', '/how-it-works', '/benefits', '/faq', '/cook-with-us', '/contact', '/privacy', '/terms', '/credits', '/waitlist', '/login', '/signup', '/forgot', '/reset?token=x'],
   sam: ['/cooks', '/visits', '/account', '/payments', '/invite'],
-  rosa: ['/visits', '/hours', '/profile', '/approval', '/account', '/preview', '/payments', '/earnings'],
+  rosa: ['/alerts', '/visits', '/hours', '/profile', '/approval', '/account', '/preview', '/payments', '/earnings'],
   noor: ['/approval', '/consent'],
   priya: ['/visits'],
   team: ['/admin'],

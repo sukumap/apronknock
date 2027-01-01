@@ -2,7 +2,7 @@
 
 Busy people book a cook who comes to their home and prepares food that keeps for a day or two. One code base makes the iPhone app, the Android app and the website, and a small server keeps the accounts, visits and messages.
 
-The name ApronKnock is still on trial: apronknock.com was still free on December 31, 2026 but has not been bought, and nobody has searched the US trademark database yet. To change it, edit `APP_NAME` in `shared/index.ts` and `app/app.json`. `com.example.apronknock` is a placeholder. Replace it before the first store upload, because it can never change after that.
+The name ApronKnock is still on trial: apronknock.com belongs to the project since December 31, 2026, but nobody has searched the US trademark database yet. To change it, edit `APP_NAME` in `shared/index.ts` and `app/app.json`. `com.example.apronknock` is a placeholder. Replace it before the first store upload, because it can never change after that.
 
 ## Try it on your computer
 
@@ -44,6 +44,8 @@ If you made your sample accounts with an older version, run `npm run seed` again
 5. The client chooses how to pay and books. Only then does the cook see the street address.
 6. Both tick off their checklists, and the cook finishes the visit. The client is charged, and can review the cook.
 
+A client who cancels a booked visit late pays part of it to the cook, and can leave a tip after a finished visit. A request that nobody answers closes by itself, and both people hear about it.
+
 A visit is 2, 3 or 4 hours. A request can go to up to three cooks, and the first to accept gets it. After booking, the client can ask for the same visit every week or every two weeks.
 
 Either person can ask to move a visit to another of the cook's open times. It moves when the other agrees.
@@ -59,6 +61,8 @@ Most of the rules (visit length, start times, days ahead, who brings which utens
 Each cook chooses the cuisines they are comfortable with. Clients then see every dish of those cuisines, plus the cook’s own dishes. To add a dish, add a line to `shared/menu.ts`, a photo with the same name in `app/assets/dishes` (JPEG, 4:3), and its credit in `shared/credits.ts`. A test checks that nothing is missing.
 
 Ready-made sets of dishes are in `shared/ideas.ts`. The reheating steps on the storage labels are in `shared/labels.ts`.
+
+The shopping list follows the aisles of a store. The words for each aisle are in `shared/aisles.ts`. Ideas for things a store didn’t have are in `shared/swaps.ts`. They are common kitchen swaps written by hand, so have a cook read them. Sending the list straight to a grocery service needs an agreement with it, so for now people copy it into their store’s app.
 
 ## What a visit costs the cook
 
@@ -87,15 +91,15 @@ The photos for the shared menu are in `app/assets/dishes`. They come from Wikime
 
 These need a decision, an account or a lawyer, so they are not in this version:
 
-- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. Decide on the company, the service fee, the cancellation rule, refunds and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
-- **Reviews.** Clients can write anything in a review, and it shows straight away. Decide who checks them, because the team page can’t remove one yet.
+- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. **The late-cancellation rule (50% of the cook's price within 24 hours) is an example.** Change `LATE_CANCEL_HOURS` and `LATE_CANCEL_PERCENT` in `shared/payments.ts`, and set `LATE_CANCEL_IS_EXAMPLE` to false when it is decided. Decide on the company, the service fee, refunds (also for emergencies), who pays the card fee on tips, and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
+- **Reviews.** A review shows straight away. Cooks can answer it in public or ask the team to look at it, and the team page can hide it for a reason from `shared/reviews.ts`. That list follows the US rule on consumer reviews (16 CFR 465.7), which doesn't let a business hide reviews for being negative. Decide who looks at the Reviews tab, and have a lawyer check the list.
 - **Questions and answers.** `app/src/app/faq.tsx` says that insurance and licences aren’t settled. Update it when they are.
 - **Background checks.** Order them in the screening company's own dashboard. The team page records only the outcome.
 - **Consent wording.** The text in `app/src/app/consent.tsx` is a draft. A lawyer has to replace it.
 - **Email alerts.** They work in practice mode: the Account page lists what would have been sent. To send them for real, choose an email company, get a domain for the sending address, pass a `mailer` (see `server/src/email.ts`) to the app in `server/src/main.ts`, and set `PUBLIC_URL` to the address of the website so that the links work. US rules for commercial email also need a postal address if you ever send promotions.
 - **A reward for inviting friends.** People have a personal link, and the app counts who joined. There is no reward yet. Decide on one, then say so in `app/src/app/invite.tsx`.
 - **Visit lengths.** How many dishes fit into 2, 3 or 4 hours, and how many meals come out of it, are guesses in `LENGTHS` in `shared/index.ts`. Ask the first cooks.
-- **Phone alerts.** They don't exist yet.
+- **Phone alerts.** They work in practice mode: the Alerts page lists what each person would have seen on their phone, with reminders a day and two hours before a visit. A browser can already show them while the website is open in a tab. Real ones need the apps in the app stores, then something that sends the rows with `phone=1` from the `notices` table (see `tell` in `server/src/email.ts`).
 - **Forgot password.** The steps work in practice mode: on your own computer the page shows the link that would be emailed. A live server never shows the link, so people can't get a new password there until an email company is connected.
 - **Contact address.** The Contact page shows `CONTACT_EMAIL` from `shared/index.ts`. That address only receives mail. Set up sending from it, or replies will come from the personal address of whoever answers.
 - **The waitlist.** People without a cook nearby can leave their email. The team page lists them by state. Nothing is sent by itself, so write to them when cooks start there.

@@ -1,7 +1,7 @@
 import type { Role, Talk, TalkSummary } from '@cook/shared'
 import { cookPage, publicName } from './cooks.ts'
 import type { Db, Row } from './db.ts'
-import { alertTalk } from './email.ts'
+import { alertTalk, tellTeam } from './email.ts'
 import { Oops, must } from './errors.ts'
 
 /** A client can write to this many cooks for the first time in one day. */
@@ -57,4 +57,5 @@ export function reportTalk(db: Db, userId: number, id: number, text: string) {
   load(db, userId, id)
   must(text.trim(), 'Describe the problem first.')
   db.run('INSERT INTO reports(talk_id,user_id,body) VALUES(?,?,?)', id, userId, text.trim())
+  tellTeam(db, 'New report about a question')
 }

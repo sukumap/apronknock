@@ -3,11 +3,14 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { swapsFor, aisleOf, byAisle, LATE_CANCEL_HOURS, lateCents, ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
+import { chargeDue, practice } from '../src/payments.ts'
+import { closeOld } from '../src/bookings.ts'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
 import { sendWaiting } from '../src/email.ts'
+import { remind } from '../src/reminders.ts'
 import { cleanJpeg } from '../src/photos.ts'
 import { weatherFor, weatherService } from '../src/weather.ts'
 import { DEMO_PASSWORD, newerSamples, samplePhotos, seed } from '../src/seed.ts'
@@ -382,7 +385,7 @@ test('only a client with a finished visit can review a cook, once', async () => 
   await fails(400, 'sam', 'POST', `/bookings/${b.id}/review`, { stars: 6 })
   await act('sam', b, 'review', { stars: 1, body: 'Too salty.' })
   b = await act('sam', b, 'review', { stars: 3, body: 'Better on day two.' })
-  assert.deepEqual(b.review, { stars: 3, body: 'Better on day two.' })
+  assert.deepEqual(b.review, { stars: 3, body: 'Better on day two.', reply: '', hidden: '', looked: '' })
   const page = await rosa()
   assert.deepEqual(page.rating, { stars: 4.3, count: 4 })
   assert.deepEqual([page.reviews[0].by, page.reviews[0].body], ['Sam T.', 'Better on day two.'])
@@ -762,4 +765,212 @@ test('a friend joins with a personal link', async () => {
   await join('bo@example.com', 'wrong')
   assert.deepEqual(await ok('sam', 'GET', '/me/invite'), { code, joined: 1, visited: 0 })
   assert.equal((await ok('team', 'GET', '/admin/numbers')).invited, 1)
+})
+
+test('the team can hide a review for a listed reason, and its stars stop counting', async () => {
+  let b = await booked()
+  db.run("UPDATE bookings SET status='completed' WHERE id=?", b.id)
+  b = await act('sam', b, 'review', { stars: 1, body: 'My neighbor Bob at number 12 hated it.' })
+  await fails(403, 'sam', 'POST', `/bookings/${b.id}/askReview`, { body: 'x' })
+  await act('rosa', b, 'replyReview', { body: 'Sorry to hear that.' })
+  b = await act('rosa', b, 'askReview', { body: 'It names a neighbor.' })
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/askReview`, { body: 'Again' })
+  assert.deepEqual([(await rosa()).rating.count, (await rosa()).reviews[0].reply], [4, 'Sorry to hear that.'], 'it stays public until the team decides')
+  await fails(403, 'rosa', 'GET', '/admin/reviews')
+  assert.equal((await ok('team', 'GET', '/admin/reviews'))[0].ask, 'It names a neighbor.')
+  await fails(400, 'team', 'POST', `/admin/reviews/${b.id}`, { hidden: 'negative' })
+  await ok('team', 'POST', `/admin/reviews/${b.id}`, { hidden: 'private' })
+  const page = await rosa()
+  assert.deepEqual([page.rating, page.reviews.some((r: any) => r.stars === 1)], [{ stars: 4.7, count: 3 }, false])
+  assert.ok((await ok('sam', 'GET', '/me/emails')).emails.some((m: any) => /hid your review/.test(m.subject)))
+  b = await act('sam', b, 'review', { stars: 2, body: 'Too salty.' })
+  assert.deepEqual([b.review!.hidden, b.review!.looked, b.review!.reply], ['private', 'open', ''], 'a changed review waits for the team')
+  await ok('team', 'POST', `/admin/reviews/${b.id}`, { hidden: '' })
+  assert.equal((await rosa()).rating.count, 4)
+})
+
+test('the cook checks in and out on the day, and the team sees who is late', async () => {
+  assert.equal(hoursUntil('2027-01-05T09', 'America/New_York', new Date('2027-01-05T12:30:00Z')), 1.5)
+  let b = await booked()
+  assert.match(b.arrival!.code, /^\d{4}$/)
+  const mine = await ok('rosa', 'GET', `/bookings/${b.id}`)
+  assert.equal(mine.arrival.code, b.arrival!.code, 'both have the same number')
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/onWay`)
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/arrive`)
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone, new Date(Date.now() - 3_600_000)), b.id)
+  await fails(403, 'sam', 'POST', `/bookings/${b.id}/arrive`)
+  await fails(403, 'rosa', 'GET', '/admin/today')
+  const look = async () => (await ok('team', 'GET', '/admin/today')).find((v: any) => v.id === b.id)
+  assert.equal((await look()).worry, 'late')
+  assert.equal((await look()).arrival.code, '', 'the team doesn’t see the number')
+  await act('rosa', b, 'onWay')
+  b = await act('rosa', b, 'arrive')
+  assert.ok(b.arrival!.wayAt && b.arrival!.inAt && !b.arrival!.outAt)
+  assert.equal((await look()).worry, '')
+  b = await act('rosa', b, 'undoArrival')
+  assert.equal(b.arrival!.inAt, null)
+  await act('rosa', b, 'arrive')
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone, new Date(Date.now() - 6 * 3_600_000)), b.id)
+  assert.equal((await look()).worry, 'overdue')
+  for (const c of CHECKLIST.filter(c => c.stage === 'finish')) await act('rosa', b, 'check', { key: c.key, on: true })
+  b = await act('rosa', b, 'complete')
+  assert.ok(b.arrival!.outAt, 'finishing checks out too')
+})
+
+test('alerts have a page of their own, follow each person’s choice, and remind once', async () => {
+  const mine = async (who: string) => await ok(who, 'GET', '/me/notices'), texts = async (who: string) => (await mine(who)).list.map((n: any) => n.text)
+  await ok('sam', 'PUT', '/me/phone', { kinds: ['reminders'] })
+  await ok('sam', 'PUT', '/me/alerts', { on: false })
+  const b = await booked()
+  assert.ok((await mine('rosa')).unread > 0)
+  await ok('rosa', 'GET', `/bookings/${b.id}`)
+  assert.equal((await mine('rosa')).unread, 0, 'opening the visit is enough')
+  assert.ok((await mine('sam')).list.every((n: any) => !n.phone), 'only reminders go to the phone')
+  assert.equal((await ok('sam', 'GET', '/me/emails')).emails.length, 0)
+  const before = (await texts('sam')).length, at = (hours: number) => new Date(Date.now() + hours * 3_600_000)
+  db.run('UPDATE bookings SET slot=?, reminded=0 WHERE id=?', localNow(b.zone, at(30)), b.id)
+  remind(db); assert.equal((await texts('sam')).length, before)
+  remind(db, at(7)); remind(db, at(8))
+  assert.match((await texts('sam'))[0], /^Rosa M\. comes (today|tomorrow) at .*Is everything on the list ready\?$/)
+  assert.equal((await texts('sam')).length, before + 1)
+  assert.equal((await mine('sam')).list[0].phone, true)
+  remind(db, at(28.5)); remind(db, at(28.6))
+  assert.equal((await texts('sam')).length, before + 2)
+  assert.match((await texts('rosa'))[0], /^You cook for Sam T\. /)
+  remind(db, at(31.5)); remind(db, at(31.6))
+  assert.deepEqual(await texts('team'), [`Nobody checked in for visit ${b.id}`])
+  const top = (await mine('sam')).list[0].id
+  await ok('sam', 'POST', '/me/notices/read', { id: top })
+  assert.equal((await mine('sam')).unread, 0)
+  db.run("UPDATE bookings SET slot=?, status='completed' WHERE id=?", `${addDays(slotDate(localNow(b.zone)), -2)}T09`, b.id)
+  const noon = new Date(`${slotDate(localNow(b.zone))}T17:30:00Z`)
+  remind(db, noon); remind(db, noon)
+  assert.equal((await texts('sam')).filter((t: string) => t.startsWith('Today is the last day to eat')).length, 1)
+})
+
+const soon = (b: Booking, hours: number) => db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone, new Date(Date.now() + hours * 3_600_000)), b.id)
+const see = (who: string, b: Booking) => ok(who, 'GET', `/bookings/${b.id}`) as Promise<Booking>
+
+test('a client who cancels late pays the cook, and nobody else does', async () => {
+  let b = await booked()
+  const earned = (await ok('rosa', 'GET', '/me/earnings')).all.cents, half = lateCents(b.rateCents * b.hours)
+  assert.deepEqual(b.late, { hours: LATE_CANCEL_HOURS, cents: half, now: false })
+  soon(b, 5)
+  // A small change first doesn't help.
+  b = await act('sam', b, 'servings', { id: b.dishes[0]!.id, servings: 6 })
+  assert.equal(b.late!.now, true)
+  assert.match(await fails(409, 'sam', 'POST', `/bookings/${b.id}/cancel`), /Confirm/)
+  assert.match(await fails(409, 'sam', 'POST', `/me/payments/methods/${await wallet()}/remove`), /./)
+  b = await act('sam', b, 'cancel', { sure: true })
+  assert.equal(b.payment!.for, 'late')
+  await chargeDue(db, practice)
+  assert.deepEqual([(await see('rosa', b)).payment!.status, (await see('rosa', b)).payment!.cents], ['paid', half])
+  assert.equal((await ok('rosa', 'GET', '/me/earnings')).lateCents, half)
+  assert.equal((await ok('rosa', 'GET', '/me/earnings')).all.cents, earned, 'it is not a finished visit')
+  assert.equal((await ok('sam', 'GET', '/me/payments')).payments[0].for, 'late')
+  const line = (await ok('rosa', 'GET', '/me/earnings/lines')).at(-1)
+  assert.deepEqual([line.visitCents, line.lateCents, line.miles, line.paid], [0, half, null, true])
+  await fails(403, 'sam', 'GET', '/me/earnings/lines')
+})
+
+test('cancelling is free in time, for a cook, after the cook changed the plan, and when the cook didn’t come', async () => {
+  const free = async (b: Booking, who = 'sam') => { await act(who, b, 'cancel'); assert.equal((await see('sam', b)).payment, null) }
+  let b = await booked(); await free(b)
+  b = await booked(); soon(b, 5); await free(b, 'rosa')
+  b = await booked(); soon(b, 5); b = await act('rosa', b, 'servings', { id: b.dishes[0]!.id, servings: 6 }); await free(b)
+  b = await booked(); soon(b, -1); assert.equal((await see('sam', b)).late!.now, false); await free(b)
+  b = await booked(); soon(b, 1); await act('sam', b, 'report', { body: 'This is somebody else.' }); await free(b)
+})
+
+test('a late payment that fails can be paid another way, and an account can’t be deleted to avoid it', async () => {
+  let b = await booked()
+  db.run(`UPDATE bookings SET late_method=(SELECT id FROM pay_methods WHERE id=?) WHERE id=?`, await wallet('declined'), b.id)
+  soon(b, 5)
+  assert.match(await fails(409, 'sam', 'POST', '/me/delete', { password: DEMO_PASSWORD }), /very soon/)
+  b = await act('sam', b, 'cancel', { sure: true })
+  await chargeDue(db, practice)
+  assert.equal((await see('sam', b)).payment!.status, 'failed')
+  const cents = (await see('sam', b)).payment!.cents
+  await act('sam', b, 'pay', { method: await wallet() })
+  await chargeDue(db, practice)
+  const p = (await see('sam', b)).payment!
+  assert.deepEqual([p.for, p.status, p.cents], ['late', 'paid', cents])
+})
+
+test('a tip is up to the client, goes to the cook once, and can be tried again', async () => {
+  let b = await booked()
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
+  b = await finish(b)
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
+  await fails(400, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 50, method: await wallet() })
+  b = await act('sam', b, 'tip', { cents: 1500, method: await wallet('declined') })
+  await chargeDue(db, practice)
+  assert.deepEqual((await see('sam', b)).tip, { cents: 1500, status: 'failed' })
+  await act('sam', b, 'tip', { cents: 2000, method: await wallet() })
+  await chargeDue(db, practice)
+  assert.deepEqual((await see('rosa', b)).tip, { cents: 2000, status: 'paid' })
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
+  assert.equal((await ok('rosa', 'GET', '/me/earnings')).tipCents, 2000)
+  assert.deepEqual((await ok('rosa', 'GET', '/me/payments')).payments.map((p: any) => p.for).sort(), ['tip', 'visit'])
+  assert.equal((await ok('rosa', 'GET', '/me/earnings/lines')).at(-1).tipCents, 2000)
+  assert.ok((await ok('rosa', 'GET', '/me/notices')).list.some((n: any) => /left you a tip/.test(n.text)))
+})
+
+test('the shopping list follows the aisles of a store', () => {
+  const other = [...new Set(MENU.flatMap(d => d.ingredients))].filter(i => aisleOf(i) === 'Other')
+  assert.deepEqual(other, [], 'every ingredient on the menu has an aisle')
+  const want = { Eggplants: 'Fruit and vegetables', Eggs: 'Milk, cheese and eggs', 'Coconut milk': 'Cans, jars and sauces', 'Fish sauce': 'International foods', 'Peanut butter': 'Cans, jars and sauces', 'Green beans': 'Fruit and vegetables', 'Something new': 'Other' }
+  for (const [name, aisle] of Object.entries(want)) assert.equal(aisleOf(name), aisle, name)
+  assert.deepEqual(byAisle([{ name: 'Milk' }, { name: 'Lemons' }, { name: 'Feta' }]), [['Fruit and vegetables', [{ name: 'Lemons' }]], ['Milk, cheese and eggs', [{ name: 'Milk' }, { name: 'Feta' }]]])
+})
+
+test('one tap marks everything as ready, and keeps the swaps', async () => {
+  let b = await booked()
+  const mine = b.items.filter(i => i.owner === 'client')
+  b = await act('sam', b, 'itemState', { id: mine[0]!.id, state: 'swapped' })
+  b = await act('sam', b, 'allReady')
+  assert.deepEqual(b.items.filter(i => i.owner === 'client').map(i => i.state), ['swapped', ...mine.slice(1).map(() => 'have')])
+  assert.ok(b.items.filter(i => i.owner === 'cook').every(i => i.state === ''))
+})
+
+test('old requests and forgotten visits close by themselves, and people hear about it', async () => {
+  const last = async (who: string) => (await ok(who, 'GET', '/me/notices')).list[0].text
+  let b = await start()
+  db.run("UPDATE bookings SET created_at=datetime('now','-13 hours') WHERE id=?", b.id)
+  remind(db); remind(db)
+  const waits = (await ok('rosa', 'GET', '/me/notices')).list.filter((n: any) => n.text === 'Sam T. is still waiting for your answer')
+  assert.equal(waits.length, 1)
+  db.run('UPDATE bookings SET offered=? WHERE id=?', JSON.stringify(['2026-01-05T09']), b.id)
+  closeOld(db); closeOld(db)
+  assert.equal(db.get('SELECT status FROM bookings WHERE id=?', b.id)!.status, 'expired')
+  assert.match(await last('sam'), /^Rosa M\. didn’t answer your request in time/)
+  assert.match(await last('rosa'), /^The times Sam T\. offered you have passed/)
+  // A booked visit that the cook never finished is closed and charged, even if nobody opens it. The card fails, and the client hears that.
+  b = await booked()
+  db.run('UPDATE payments SET method_id=? WHERE booking_id=?', await wallet('declined'), b.id)
+  db.run('UPDATE bookings SET slot=? WHERE id=?', `${addDays(slotDate(localNow(b.zone)), -3)}T09`, b.id)
+  closeOld(db); await chargeDue(db, practice)
+  assert.equal(db.get('SELECT status FROM payments WHERE booking_id=?', b.id)!.status, 'failed')
+  assert.match(await last('sam'), /^Your payment for the visit with Rosa M\. didn’t go through/)
+})
+
+test('the client is asked for a review once, the evening after', async () => {
+  const b = await booked(), asks = async () => (await ok('sam', 'GET', '/me/notices')).list.filter((n: any) => n.text.startsWith('How was the food')).length, today = slotDate(localNow(b.zone))
+  db.run("UPDATE bookings SET slot=?, status='completed' WHERE id=?", `${addDays(today, -1)}T09`, b.id)
+  remind(db, new Date(`${today}T17:30:00Z`)); assert.equal(await asks(), 0)
+  const evening = new Date(`${today}T23:30:00Z`)
+  remind(db, evening); remind(db, evening); assert.equal(await asks(), 1)
+})
+
+test('a missing amount can be filled in without booking again, and swaps leave out what someone avoids', async () => {
+  let b = await booked()
+  const i = b.items.find(x => x.kind === 'ingredient' && !x.qty)!
+  b = await act('rosa', b, 'setQty', { id: i.id, qty: '2 lb' })
+  assert.equal(b.status, 'booked')
+  assert.match(b.messages.at(-1)!.body, /added an amount/)
+  b = await act('rosa', b, 'setQty', { id: i.id, qty: '3 lb' })
+  assert.equal(b.status, 'planning')
+  const risky = swapsFor('Tahini', { allergens: ['Peanuts'], avoid: '' }).filter(s => s.risk).map(s => s.name)
+  assert.deepEqual(risky, ['Smooth peanut butter'])
+  assert.deepEqual(swapsFor('Something new', { allergens: [], avoid: '' }), [])
 })

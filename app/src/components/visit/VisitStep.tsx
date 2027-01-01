@@ -1,10 +1,16 @@
-import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot } from '@cook/shared'
+import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot, swapsFor } from '@cook/shared'
 import type { CheckStage, Item, PayStatus, Step } from '@cook/shared'
 import { useRouter } from 'expo-router'
-import { View } from 'react-native'
+import { useState } from 'react'
+import { Linking, Platform, View } from 'react-native'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
+import { LateRule } from '../Late'
+import { printText } from '../../lib/print'
+import { calendarFile, receipt, saveFile } from '../../lib/files'
+import { Arrival } from './Arrival'
+import { TipForm } from './TipForm'
 import { RegularVisits } from './RegularVisits'
 import { ReviewForm } from './ReviewForm'
 import { avoiding } from './types'
@@ -26,7 +32,10 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       <T size="heading">{b.status === 'completed' ? 'This visit is finished' : going ? 'The visit is booked' : 'Check everything once more'}</T>
       {!cook && b.payment?.status === 'failed' ? <Panel><T bold bad>Your payment didn’t go through</T><Row><Button kind="main" label="Pay another way" onPress={() => go.push({ pathname: '/pay/[id]', params: { id: b.id } })} /></Row></Panel> : null}
       {b.status === 'completed' ? <ReviewForm key={b.review ? 'done' : 'new'} {...{ b, act, busy }} /> : null}
+      {b.status === 'completed' ? <TipForm {...{ b, act, busy }} /> : null}
       {b.status === 'completed' && !cook ? <Row><Button label={`Book ${b.cookName} again`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: b.cookId, again: b.id } })} /></Row> : null}
+      {b.status === 'completed' && !cook && b.payment?.status === 'paid' && Platform.OS === 'web' ? <Row><Button label="Print a receipt" onPress={() => printText('Receipt', receipt(b, me?.name ?? ''))} /></Row> : null}
+      <Arrival {...{ b, act, busy }} />
       <Panel>
         <Fact name="When">{b.slot ? longSlot(b.slot, b.hours) : 'Not agreed yet'}</Fact>
         <Fact name="Where">{b.street ?? (cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>
@@ -37,6 +46,11 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
         <Fact name={cook ? 'You earn' : 'Price'}>{`${dollars(cook ? b.rateCents * b.hours : b.totalCents)} for ${b.hours} hours${cookShops ? ', plus the grocery receipt' : ''}`}</Fact>
         {b.payMode === 'off' ? <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T> : b.payment ? <Fact name="Payment">{PAY[b.payment.status](b.payment.method)}</Fact> : null}
       </Panel>
+      {going && b.slot ? <Row>
+        {cook && b.street ? <Button label="Directions" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(b.street!)}`)} /> : null}
+        {Platform.OS === 'web' ? <Button label="Add to my calendar" onPress={() => saveFile(`visit-${b.slot!.slice(0, 10)}.ics`, 'text/calendar', calendarFile(b))} /> : null}
+      </Row> : null}
+      {going && b.late ? <View><LateRule late={b.late} role={b.role} name={b.with} /></View> : null}
       {b.status === 'planning' ? (cook ? <T soft>{agreed ? `Waiting for ${b.with} to book.` : 'The client books once you both agree to the list.'}</T>
         : !agreed ? <Stack gap={8}><T>You can book once you both agree to the list of who brings what.</T><Row><Button label="Open the list" onPress={() => open('supplies')} /></Row></Stack>
         : noAddress ? <Stack gap={8}><T>Add your street address so {b.with} can find you. Only a cook with a booked visit sees it.</T><Row><Button kind="main" label="Add my address" onPress={() => go.push('/account')} /></Row></Stack>
@@ -45,6 +59,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       {b.slot && b.dishes.length && (b.status === 'booked' || b.status === 'completed') ? <Row><Button label="Storage labels to print" onPress={() => go.push({ pathname: '/labels/[id]', params: { id: b.id } })} /></Row> : null}
       {b.items.some(i => i.owner === b.role && i.kind === 'ingredient') && b.status !== 'completed' ? <Row><Button label="Shopping list to print or send" onPress={() => go.push({ pathname: '/shopping/[id]', params: { id: b.id } })} /></Row> : null}
       <Items title={cook ? 'You bring' : 'You have ready'} items={mine} {...{ b, act, busy }} tick={going} />
+      {going && mine.filter(i => i.state === '').length > 1 ? <Row><Button busy={busy} label="I have all of it" onPress={() => act('allReady')} /></Row> : null}
       <Items title={cook ? `${b.with} has ready` : `${b.with} brings`} items={theirs} {...{ b, act, busy }} />
       {going ? (['before', 'arrival', 'finish'] as const).map(stage => {
         const lines = CHECKLIST.filter(x => x.stage === stage && x.who === b.role)
@@ -67,7 +82,20 @@ function Items({ title, items, b, act, busy, tick }: StepProps & { title: string
           {tick ? <Choices small label={i.name} value={i.state || null} onChange={s => { if (!busy) void act('itemState', { id: i.id, state: s === i.state ? '' : s }) }}
               options={i.kind === 'ingredient' ? [{ value: 'have', label: 'Ready' }, { value: 'swapped', label: 'Swapped' }, { value: 'missing', label: 'Can’t get it' }] : [{ value: 'have', label: 'Ready' }]} />
             : i.state && b.status === 'booked' ? <T bold bad={i.state === 'missing'}>{STATES[i.state]}</T> : null}
+          {i.state === 'missing' && i.kind === 'ingredient' && b.status === 'booked' ? <Swaps {...{ i, b, act, busy }} /> : null}
         </View>)) : <T soft>Nothing</T>}
+    </Stack>
+  )
+}
+/** Ideas for something the store didn't have. Anything the person may have to avoid is left out, and the cook has the last word. */
+function Swaps({ i, b, act, busy }: StepProps & { i: Item }) {
+  const [asked, setAsked] = useState(''), ideas = swapsFor(i.name, b).filter(s => !s.risk)
+  if (!ideas.length) return null
+  const question = (s: string) => (b.role === 'cook' ? `I’d use this instead of ${i.name}: ${s}. Is that fine for you?` : `Would this work instead of ${i.name}: ${s}?`)
+  return (
+    <Stack gap={6} style={{ flexBasis: '100%' }}>
+      <T soft size="small">{b.role === 'cook' ? `These often work instead. Ask ${b.with} first:` : 'These often work instead. Ask your cook first:'}</T>
+      {asked ? <T role="status" bold>You asked about: {asked}</T> : <Row>{ideas.map(s => <Button key={s.name} small disabled={busy} label={s.name} hint={`Ask about ${s.name} instead of ${i.name}`} onPress={async () => { if (await act('message', { body: question(s.name) })) setAsked(s.name) }} />)}</Row>}
     </Stack>
   )
 }

@@ -1,0 +1,22 @@
+import type { TeamReview } from '@cook/shared'
+import { publicName } from './cooks.ts'
+import type { Db } from './db.ts'
+import { alertOther } from './email.ts'
+import { must } from './errors.ts'
+
+/** All reviews for the team, with those that someone has to look at first. */
+export const teamReviews = (db: Db): TeamReview[] =>
+  db.all(`SELECT r.*, k.name cook, u.name who FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=b.client_id JOIN users k ON k.id=r.cook_id
+      ORDER BY r.looked='open' DESC, r.hidden<>'' DESC, r.at DESC, r.booking_id DESC LIMIT 200`)
+    .map(r => ({ id: r.booking_id, cook: r.cook, by: publicName(r.who), at: r.at.slice(0, 10), stars: r.stars, body: r.body, reply: r.reply, hidden: r.hidden, looked: r.looked, ask: r.ask }))
+
+/** Hides a review for one of the allowed reasons, or with an empty reason lets everyone read it. */
+export function decideReview(db: Db, id: number, hidden: string) {
+  db.tx(() => {
+    const r = db.get('SELECT hidden, looked FROM reviews WHERE booking_id=?', id)
+    must(r, 'That review is gone.', 404)
+    db.run("UPDATE reviews SET hidden=?, looked='done' WHERE booking_id=?", hidden, id)
+    if (!!r.hidden !== !!hidden) alertOther(db, id, 'cook', hidden ? 'reviewHidden' : 'reviewShown', '')
+    if (r.looked === 'open' && !r.hidden && !hidden) alertOther(db, id, 'client', 'reviewKept', '')
+  })
+}

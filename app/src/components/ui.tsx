@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { StyleProp, TextInputProps, TextProps, ViewStyle } from 'react-native'
-import { font, look, round, useTheme } from '../lib/theme'
+import { corner, font, useTheme } from '../lib/theme'
 
 type Size = 'hero' | 'title' | 'heading' | 'body' | 'small'
 const SIZES = { hero: [44, 46], title: [30, 34], heading: [20, 25], body: [16, 24], small: [14, 20] } as const
@@ -91,16 +91,16 @@ export const Waiting = ({ error, retry }: { error: string; retry(): void }) => (
   : <ActivityIndicator aria-label="Loading" color={useTheme().ink} style={{ marginVertical: 40 }} />)
 
 const s = StyleSheet.create({
-  button: { minHeight: 46, borderRadius: look.button, borderWidth: 1.5, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  button: { minHeight: 46, borderRadius: corner.button, borderWidth: 1.5, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   small: { minHeight: 44, paddingHorizontal: 11 },
-  input: { minHeight: 46, borderWidth: 1.5, borderRadius: Math.min(look.button, 14), paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: font.body },
+  input: { minHeight: 46, borderWidth: 1.5, borderRadius: corner.field, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: font.body },
   eye: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   eyeShape: { width: 26, height: 17, borderWidth: 2, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   eyeLine: { position: 'absolute', width: 28, height: 4, borderBottomWidth: 1.5, transform: [{ rotate: '-40deg' }] },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, alignItems: 'center' },
-  card: { borderWidth: 1.5, borderRadius: round(16), padding: 16, gap: 10 },
-  panel: { borderRadius: round(14), padding: 16, gap: 10 },
+  card: { borderWidth: 1.5, borderRadius: corner.card, padding: 16, gap: 10 },
+  panel: { borderRadius: corner.card, padding: 16, gap: 10 },
   fact: { flexDirection: 'row', gap: 12 },
   tick: { flexDirection: 'row', gap: 12, alignItems: 'center', minHeight: 46, paddingVertical: 6, borderRadius: 8 },
-  tickBox: { width: 26, height: 26, borderRadius: Math.min(look.button, 7), borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  tickBox: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
 })

@@ -11,7 +11,7 @@ import { Page } from '../components/Page'
 import { Button, Fact, Panel, Row, Stack, T } from '../components/ui'
 import { useLoad } from '../lib/hooks'
 import { useSession } from '../lib/session'
-import { round, useWide } from '../lib/theme'
+import { corner, useWide } from '../lib/theme'
 
 const STEPS = [
   ['Offer a few times', 'Pick up to three that suit you. The cook chooses one.'],
@@ -44,13 +44,13 @@ export default function Home() {
         <View role="list" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: wide ? 24 : 18 }}>
           {CRAFT.map(([title, text, photo, alt], i) => (
             <View key={title} role="listitem" style={wide ? { flexBasis: i === 0 || i === 3 ? '54%' : '40%', flexGrow: 1, gap: 12 } : { width: '100%', gap: 10 }}>
-              <Image role="img" source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: '100%', height: wide ? 300 : 210, borderRadius: round(14) }} />
+              <Image role="img" source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: '100%', height: wide ? 300 : 210, borderRadius: corner.card }} />
               <Stack gap={4}><T size="heading" aria-level={3}>{title}</T><T soft style={{ maxWidth: 460 }}>{text}</T></Stack>
             </View>))}
         </View>
       </View>
       <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'center' : 'stretch', gap: wide ? 48 : 18, paddingVertical: wide ? 28 : 8 }}>
-        <Image role="img" source={require('../../assets/home/table.jpg')} alt="A long table set for dinner, with bread and fruit in the middle" aria-label="A long table set for dinner, with bread and fruit in the middle" resizeMode="cover" style={wide ? { flex: 1, height: 400, borderRadius: round(14) } : { width: '100%', height: 240, borderRadius: round(14) }} />
+        <Image role="img" source={require('../../assets/home/table.jpg')} alt="A long table set for dinner, with bread and fruit in the middle" aria-label="A long table set for dinner, with bread and fruit in the middle" resizeMode="cover" style={wide ? { flex: 1, height: 400, borderRadius: corner.card } : { width: '100%', height: 240, borderRadius: corner.card }} />
         <Stack gap={12} style={wide ? { flex: 1 } : undefined}>
           <T size="title" aria-level={2} style={wide ? { fontSize: 36, lineHeight: 40 } : undefined}>Then everyone sits down together</T>
           <T style={{ maxWidth: 460 }}>The cooking is done and the kitchen is clean. What is left is the good part: a warm plate, your own table, and the people you like to eat with.</T>

@@ -159,8 +159,46 @@ ALTER TABLE users ADD COLUMN invited_by INTEGER REFERENCES users(id) ON DELETE S
 CREATE UNIQUE INDEX users_invite ON users(invite);
 `
 
+const MODERATION = `
+ALTER TABLE reviews ADD COLUMN hidden TEXT NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN ask TEXT NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN looked TEXT NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN reply TEXT NOT NULL DEFAULT '';
+`
+
+const ARRIVAL = `
+ALTER TABLE bookings ADD COLUMN door TEXT NOT NULL DEFAULT '';
+ALTER TABLE bookings ADD COLUMN way_at TEXT;
+ALTER TABLE bookings ADD COLUMN in_at TEXT;
+ALTER TABLE bookings ADD COLUMN out_at TEXT;
+`
+
+const NOTICES = `
+CREATE TABLE notices(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, text TEXT NOT NULL, path TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, seen INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX notices_user ON notices(user_id, seen);
+ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '["visits","messages","reminders"]';
+ALTER TABLE bookings ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN warned INTEGER NOT NULL DEFAULT 0;
+`
+
+const LATE_AND_TIPS = `
+ALTER TABLE bookings ADD COLUMN late_hours INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN late_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN late_method INTEGER;
+ALTER TABLE payments ADD COLUMN what TEXT NOT NULL DEFAULT 'visit';
+CREATE TABLE tips(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  method_id INTEGER, method TEXT NOT NULL, cents INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('due','paid','failed')),
+  provider_ref TEXT, tries INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+`
+
+/** What a person was reminded of once: 1 the cook has a request to answer, 2 the client can review the visit. */
+const NUDGES = `ALTER TABLE bookings ADD COLUMN nudged INTEGER NOT NULL DEFAULT 0;`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

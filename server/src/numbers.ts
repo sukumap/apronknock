@@ -1,5 +1,5 @@
 import { MILE_TENTHS, addDays, localNow, roadMiles, slotDate, visitCosts } from '@cook/shared'
-import type { Earnings, PayMode, TeamNumbers } from '@cook/shared'
+import type { EarningLine, Earnings, PayMode, TeamNumbers } from '@cook/shared'
 import { cookProfile, publicName } from './cooks.ts'
 import type { Db } from './db.ts'
 import { milesBetween } from './places.ts'
@@ -20,7 +20,18 @@ export function earnings(db: Db, cookId: number, mode: PayMode): Earnings {
     row.miles += (c.miles ?? 0) * 2; row.carCents += c.carCents; row.keepCents += c.keepCents
     months.set(m, row)
   }
-  return { mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
+  const got = (sql: string) => Number(db.get(sql, cookId)!.n ?? 0)
+  return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'"), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'"), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
+}
+
+/** Every finished visit and late cancellation, for a cook's own records and tax return. */
+export function earningLines(db: Db, cookId: number): EarningLine[] {
+  const k = db.get('SELECT * FROM cooks WHERE user_id=?', cookId)!
+  return db.all(`SELECT b.slot, b.hours, b.zip, b.rate_cents, b.status, u.name, p.what, p.cents, p.status paid, t.cents tip FROM bookings b JOIN users u ON u.id=b.client_id LEFT JOIN payments p ON p.booking_id=b.id LEFT JOIN tips t ON t.booking_id=b.id AND t.status='paid'
+    WHERE b.cook_id=? AND (b.status='completed' OR p.what='late') ORDER BY b.slot`, cookId).map(b => {
+    const late = b.what === 'late', straight = late ? null : milesBetween(k.zip, b.zip)
+    return { date: slotDate(b.slot), with: publicName(b.name), hours: late ? 0 : b.hours, visitCents: late ? 0 : b.rate_cents * b.hours, lateCents: late ? b.cents : 0, tipCents: b.tip ?? 0, miles: straight === null ? null : roadMiles(straight) * 2, paid: b.paid === 'paid' }
+  })
 }
 
 /** How the business is doing, for the team. Only counts, no names. */
@@ -34,7 +45,7 @@ export function teamNumbers(db: Db): TeamNumbers {
     requests: s('requested', 'countered'), planning: s('planning'), booked: s('booked'), finished: s('completed'), lost: { declined: s('declined'), cancelled: s('cancelled'), expired: s('expired') },
     moneyCents: n(`SELECT sum(rate_cents*hours) n FROM bookings WHERE status='completed'`),
     customers: visits.length, repeat: visits.filter(v => v.n > 1).length, regular: n(`SELECT count(*) n FROM series WHERE status='on'`),
-    rating: db.get('SELECT avg(stars) n FROM reviews')!.n, reviews: n('SELECT count(*) n FROM reviews'),
+    rating: db.get("SELECT avg(stars) n FROM reviews WHERE hidden=''")!.n, reviews: n("SELECT count(*) n FROM reviews WHERE hidden=''"),
     clients: n(`SELECT count(*) n FROM users WHERE role='client' AND deleted=0`), cooksListed: cooks.filter(Boolean).length, cooksWaiting: cooks.filter(x => !x).length,
     invited: n('SELECT count(*) n FROM users WHERE invited_by IS NOT NULL AND deleted=0'),
     waitlist: n('SELECT count(*) n FROM waitlist'), waitlistStates: db.all('SELECT state, count(*) n FROM waitlist GROUP BY state ORDER BY n DESC, state LIMIT 5').map(r => ({ state: r.state, people: r.n })),

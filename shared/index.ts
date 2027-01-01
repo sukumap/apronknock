@@ -4,12 +4,16 @@ export type { MenuDish } from './menu.ts'
 import type { MenuDish } from './menu.ts'
 export { IDEAS, ideaOn } from './ideas.ts'
 export type { Idea } from './ideas.ts'
+export * from './reviews.ts'
+import type { VisitReview } from './reviews.ts'
 export { reheating } from './labels.ts'
 export { AVOID_NOTE, dishWarning, mayContain, planWarnings, shortWarning } from './avoid.ts'
 export type { Avoiding } from './avoid.ts'
+export { swapsFor } from './swaps.ts'
+export { AISLES, aisleOf, byAisle } from './aisles.ts'
 export * from './costs.ts'
 export * from './payments.ts'
-import type { PayMode, Payment } from './payments.ts'
+import type { PayMode, Payment, Tip } from './payments.ts'
 /** Rules and types used by the server, the website and the phone apps. */
 
 /** The name people see. The phone apps also read it from app/app.json. */
@@ -47,6 +51,12 @@ export const MAX_PICKS = 8
 export const MAX_DISHES = 12
 /** "Eat by" is this many days after the visit. */
 export const KEEP_DAYS = 2
+/** The cook can say "on my way" this many hours before the visit, and check in this many hours before. */
+export const WAY_HOURS = 3
+export const CHECK_IN_HOURS = 1
+/** The team sees a visit as late when nobody checked in this many hours after the start, or checked out this many hours after the planned end. */
+export const LATE_HOURS = 0.5
+export const OVERDUE_HOURS = 1
 /** A background check has to be repeated after this long. */
 export const CHECK_VALID_DAYS = 365
 
@@ -123,6 +133,13 @@ export function localNow(zone: string, at: Date = new Date()): Slot {
   }).formatToParts(at).map(x => [x.type, x.value]))
   return `${p.year}-${p.month}-${p.day}T${p.hour}`
 }
+/** Hours from now until a visit starts, below zero once it has started. Both are local times, so a change of the clocks can make it an hour wrong. */
+export function hoursUntil(s: Slot, zone: string, at: Date = new Date()): number {
+  const now = localNow(zone, at), ms = (x: Slot) => Date.UTC(Number(x.slice(0, 4)), Number(x.slice(5, 7)) - 1, Number(x.slice(8, 10)), slotHour(x))
+  // Every US zone is a whole number of hours from UTC, so the minutes are the same everywhere.
+  return (ms(s) - ms(now)) / 3_600_000 - at.getUTCMinutes() / 60
+}
+export const clockTime = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })
 export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + n)
@@ -175,7 +192,7 @@ export interface CookCard {
 }
 /** Null until the first review. Only clients whose visit is finished can review a cook. */
 export interface Rating { stars: number; count: number }
-export interface Review { stars: number; body: string; by: string; at: string }
+export interface Review { stars: number; body: string; by: string; at: string; /** The cook's public answer. */ reply: string }
 export interface CookPage extends CookCard { /** Taking a break. Nobody can send a new request. */ paused: boolean; zone: string; dates: string[]; open: Slot[]; /** The open times that leave room for a visit of each length. */ fits: Record<number, Slot[]>; menu: MenuDish[]; reviews: Review[] }
 
 export type CheckStatus = 'none' | 'ordered' | 'clear' | 'review' | 'notice_sent' | 'rejected'
@@ -201,7 +218,7 @@ export interface CookProfile {
   cuisines: string[]; cuisine: string; menu: MenuDish[]
   dishes: Dish[]; screening: Screening
 }
-export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
+export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; /** The kinds of alert that go to the phone. */ phone: NoticeKind[]; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
 
 export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
@@ -232,16 +249,34 @@ export interface Booking extends BookingSummary {
   /** Goes up whenever dishes or items change. Agreeing and booking must quote the version on screen. */
   terms: number
   checks: string[]; messages: Message[]
-  review: { stars: number; body: string } | null
+  /** The cook's picture and the date of their background check, for the person who opens the door. */
+  cookFace: string | null; cookCheckedOn: string | null
+  /** From booking on. Both people have the same number, so each can tell that the other is the right person. */
+  arrival: Arrival | null
+  review: VisitReview | null
   /** What the client pays in total. */
   totalCents: number
-  payMode: PayMode; payment: Payment | null
+  payMode: PayMode; payment: Payment | null; tip: Tip | null
+  /** What the client pays the cook for cancelling within `hours` of the start. `now` when it is already that late. */
+  late: { hours: number; cents: number; now: boolean } | null
   regular: Regular | null
   /** A new time someone suggested for a visit that already has one. */
   move: { slot: Slot; by: Role } | null
   /** The cook's open times: for the cook to suggest instead, or for either person to move the visit. */
   alternatives: Slot[]
 }
+
+/** What an alert is about. Each kind can be turned off for the phone. */
+export type NoticeKind = 'visits' | 'messages' | 'reminders'
+export const NOTICE_KINDS: { kind: NoticeKind; label: string }[] = [
+  { kind: 'visits', label: 'Requests and changes to my visits' }, { kind: 'messages', label: 'Messages' }, { kind: 'reminders', label: 'Reminders before a visit' },
+]
+export interface Notice { id: number; kind: NoticeKind; text: string; /** The page in the app it leads to. */ path: string; at: string; seen: boolean; /** It would have shown on the phone too. */ phone: boolean }
+export interface Notices { unread: number; list: Notice[] }
+
+export interface Arrival { code: string; wayAt: string | null; inAt: string | null; outAt: string | null }
+/** One of today's visits on the team's page. */
+export interface TodayVisit { id: number; cook: string; cookEmail: string; client: string; slot: Slot; hours: number; zone: string; place: string; done: boolean; arrival: Arrival; /** What needs a look, or empty. */ worry: '' | 'late' | 'overdue' }
 
 /** Questions between a client and a cook before any booking. */
 export interface TalkSummary { id: number; cookId: number; with: string; last: string; mine: boolean; unread: number }
@@ -252,9 +287,12 @@ export interface Earnings {
   mode: PayMode; all: { visits: number; cents: number }; month: { visits: number; cents: number }; ahead: { visits: number; cents: number }
   /** Finished visits whose payment hasn't come through. */
   waiting: number
+  /** Tips and payments for late cancellations that came through. They are not in the amounts above. */
+  tipCents: number; lateCents: number
   next: { id: number; slot: Slot; hours: number; with: string; cents: number } | null
   months: { month: string; visits: number; cents: number; miles: number; carCents: number; keepCents: number }[]
 }
+export interface EarningLine { date: string; with: string; hours: number; visitCents: number; lateCents: number; tipCents: number; miles: number | null; paid: boolean }
 export interface TeamNumbers {
   requests: number; planning: number; booked: number; finished: number; lost: { declined: number; cancelled: number; expired: number }
   moneyCents: number; customers: number; repeat: number; regular: number; rating: number | null; reviews: number
