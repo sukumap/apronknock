@@ -1,4 +1,5 @@
 import { OPEN_STATUSES, everyText, longSlot, shortSlot } from '@cook/shared'
+import { CookAsks } from '../../components/CookAsks'
 import type { BookingStatus, BookingSummary, TalkSummary } from '@cook/shared'
 import { Link, useRouter } from 'expo-router'
 import { Pressable, View } from 'react-native'
@@ -23,6 +24,7 @@ export default function Visits() {
     <Page title="Visits" role={['client', 'cook']}>
       <Row style={{ justifyContent: 'space-between' }}><T size="title">Your visits</T>{role === 'cook' ? <Button label="Your earnings" onPress={() => go.push('/earnings')} /> : null}</Row>
       {role === 'cook' && me?.cook && !me.cook.screening.listed ? <Panel><T bold>Clients can’t find you yet</T><T>Finish the approval steps to start getting requests.</T><Row><Button kind="main" label="See the steps" onPress={() => go.push('/approval')} /></Row></Panel> : null}
+      {role === 'cook' ? <CookAsks /> : null}
       {!data ? <Waiting error={error} retry={load} /> : <>
         {open.length ? <View>{open.map(b => <Line key={b.id} b={b} mine={b.turn?.who === role} role={role} />)}</View>
           : <Panel><T>{role === 'cook' ? 'No visits right now. New requests show up here with the times, group size and allergies.' : 'No visits right now.'}</T>{role === 'client' ? <Row><Button kind="main" label="Find a cook" onPress={() => go.push('/cooks')} /></Row> : <Row><Button label="Check your open hours" onPress={() => go.push('/hours')} /></Row>}</Panel>}

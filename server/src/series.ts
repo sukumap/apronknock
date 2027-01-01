@@ -4,6 +4,7 @@ import { cookPage, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
 import { savePayment } from './payments.ts'
+import { copyPlan } from './replace.ts'
 
 /** The regular visits this pair has, or that the client has asked for. */
 export const seriesOf = (db: Db, clientId: number, cookId: number): Row | undefined =>
@@ -25,11 +26,7 @@ function copyVisit(db: Db, s: Row, from: Row, slot: Slot, payMode: PayMode) {
   const id = db.insert(`INSERT INTO bookings(client_id,cook_id,status,offered,slot,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,street,entry_notes,client_ok,cook_ok,series_id,zip)
     VALUES(?,?,'planning',?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?)`, s.client_id, s.cook_id, JSON.stringify([slot]), slot, from.zone, from.people, from.allergens, from.avoid, from.has_allergy, from.rate_cents, from.hours,
     c.city || from.city, c.state || from.state, whole ? `${c.street}, ${c.city}, ${c.state} ${c.zip}` : null, c.entry_notes, s.id, c.zip || from.zip)
-  const now = new Map<number, number>()
-  for (const d of db.all('SELECT * FROM booking_dishes WHERE booking_id=? ORDER BY id', from.id))
-    now.set(d.id, db.insert('INSERT INTO booking_dishes(booking_id,dish_id,menu,name,servings,by_role,agreed) VALUES(?,?,?,?,?,?,1)', id, d.dish_id, d.menu, d.name, d.servings, d.by_role))
-  for (const i of db.all('SELECT * FROM items WHERE booking_id=? ORDER BY id', from.id))
-    db.run('INSERT INTO items(booking_id,kind,name,qty,owner,locked,from_dishes) VALUES(?,?,?,?,?,?,?)', id, i.kind, i.name, i.qty, i.owner, i.locked, JSON.stringify((JSON.parse(i.from_dishes) as number[]).map(d => now.get(d) ?? d)))
+  copyPlan(db, from.id, id, null, true)
   const b = db.get('SELECT * FROM bookings WHERE id=?', id)!
   // The way to pay from last time, or another one the client saved. Without one, the client books this visit themselves.
   const method = payMode === 'off' ? undefined : db.get(`SELECT m.id FROM pay_methods m LEFT JOIN payments p ON p.method_id=m.id AND p.booking_id=? WHERE m.client_id=? ORDER BY p.booking_id IS NULL, m.id LIMIT 1`, from.id, s.client_id)

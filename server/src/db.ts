@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import type { StatementSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -225,8 +226,30 @@ CREATE TABLE refunds(
 CREATE INDEX refunds_booking ON refunds(booking_id);
 `
 
+/** Cooks who are asked to take over a cancelled visit, and what a cook writes down about a kitchen or tells the team. `next_id` is the visit that came instead, or 0 when the client wanted none. */
+const REPLACE = `
+ALTER TABLE bookings ADD COLUMN next_id INTEGER;
+CREATE TABLE asks(
+  booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, rate_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'asked' CHECK(status IN ('asked','yes','no')), at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(booking_id, cook_id)) STRICT;
+CREATE INDEX asks_cook ON asks(cook_id);
+CREATE INDEX dishes_cook ON dishes(cook_id);
+CREATE INDEX booking_dishes_booking ON booking_dishes(booking_id);
+CREATE INDEX items_booking ON items(booking_id);
+CREATE INDEX reports_booking ON reports(booking_id);
+CREATE INDEX bookings_taken ON bookings(cook_id, slot, hours) WHERE status IN ('planning','booked');
+CREATE INDEX bookings_open ON bookings(status) WHERE status IN ('requested','countered','planning','booked');
+CREATE INDEX reviews_stars ON reviews(cook_id, hidden, stars);
+CREATE TABLE kitchen_notes(
+  cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, client_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(cook_id, client_id)) STRICT;
+CREATE TABLE visit_feedback(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, went TEXT NOT NULL CHECK(went IN ('good','trouble','never')), body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES, TEAM]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES, TEAM, REPLACE]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array
@@ -243,9 +266,12 @@ export class Db {
       this.raw.exec(`PRAGMA user_version=${v + 1}`)
     })
   }
-  get(sql: string, ...v: Value[]): Row | undefined { return this.raw.prepare(sql).get(...v) as Row | undefined }
-  all(sql: string, ...v: Value[]): Row[] { return this.raw.prepare(sql).all(...v) as Row[] }
-  run(sql: string, ...v: Value[]) { return this.raw.prepare(sql).run(...v) }
+  /** SQLite reads each statement once and keeps it. The texts come from the code and not from people, so there are only so many. */
+  private ready = new Map<string, StatementSync>()
+  private prepare(sql: string) { let s = this.ready.get(sql); if (!s) this.ready.set(sql, s = this.raw.prepare(sql)); return s }
+  get(sql: string, ...v: Value[]): Row | undefined { return this.prepare(sql).get(...v) as Row | undefined }
+  all(sql: string, ...v: Value[]): Row[] { return this.prepare(sql).all(...v) as Row[] }
+  run(sql: string, ...v: Value[]) { return this.prepare(sql).run(...v) }
   insert(sql: string, ...v: Value[]) { return Number(this.run(sql, ...v).lastInsertRowid) }
   /** All or nothing. The callback must not be async. */
   tx<T>(work: () => T): T {

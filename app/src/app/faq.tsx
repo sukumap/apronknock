@@ -18,6 +18,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
     ['Can a cook come every week?', 'Yes. Once a visit is booked, open it and choose to make it regular, every week or every two weeks. When the cook agrees, each visit is booked for you with the same dishes and price. You can change or cancel any single visit, or end the regular visits, at any time.'],
     ['Where can I book?', 'The app is made for the whole United States. We are starting in the suburbs of Detroit, so that is where you will find cooks first.'],
     ['Can I change or cancel a visit?', 'Yes. Either of you can ask to move the visit to another of the cook’s open times, and it moves when the other person agrees. If you change a dish or the list, you both agree again and you book again.'],
+    ['What if my cook cancels?', 'You pay nothing. If the visit was booked, we ask other cooks nearby who are free at that time. We tell you when one can come, with their price, and you say yes or no. Nothing is booked until you do.'],
     ['What does it cost to cancel?', `Nothing until ${LATE_CANCEL_HOURS} hours before a booked visit. If a client cancels later than that, they pay ${LATE_CANCEL_PERCENT}% of the cook’s price, and all of it goes to the cook, who kept the time free.${LATE_CANCEL_IS_EXAMPLE ? ' These numbers are examples for practice mode, and not decided yet.' : ''} If the cook cancels, the client pays nothing.`],
   ]],
   ['Food and ingredients', [

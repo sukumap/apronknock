@@ -25,10 +25,12 @@ import type { Refund } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 import { inviteOf, inviterId, inviterName } from './invites.ts'
 import { earningLines, earnings, teamNumbers } from './numbers.ts'
+import { myData } from './mydata.ts'
 import { placeOf } from './places.ts'
 import { remind } from './reminders.ts'
 import { askReset, finishReset } from './reset.ts'
-import { decideReview, teamReviews } from './reviews.ts'
+import { answerAsk, asksFor } from './replace.ts'
+import { decideReview, teamFeedback, teamReviews } from './reviews.ts'
 import { topUp } from './series.ts'
 import { robots, seenAt, sitemap, withText } from './share.ts'
 import type { Forecast } from './weather.ts'
@@ -215,6 +217,12 @@ export async function buildApp(db: Db, o: Options = {}) {
     log(db, u.id, 'codeOff')
     return me(db.get('SELECT * FROM users WHERE id=?', u.id)!)
   })
+  // The password is asked again, because one file holds everything.
+  app.post('/api/me/data', { ...strict, ...body({ password: str(200) }) }, async q => {
+    const u = user(q, 'client', 'cook')
+    must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
+    return myData(db, u, payMode)
+  })
   app.post('/api/me/delete', { ...strict, ...body({ password: str(200) }) }, async q => {
     const u = user(q, 'client', 'cook')
     must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
@@ -261,6 +269,13 @@ export async function buildApp(db: Db, o: Options = {}) {
     const u = user(q, 'cook'), b = q.body as { mileTenths: number; extraCents: number }
     db.run('UPDATE cooks SET mile_tenths=?, extra_cents=? WHERE user_id=?', b.mileTenths === MILE_TENTHS ? null : b.mileTenths, b.extraCents, u.id)
     return me(u)
+  })
+  app.get('/api/me/cook/asks', async q => asksFor(db, user(q, 'cook').id))
+  app.post('/api/me/cook/asks/:id', { schema: { params, ...body({ yes: { type: 'boolean' } }).schema } }, async q => {
+    const u = user(q, 'cook')
+    answerAsk(db, u.id, idOf(q), (q.body as { yes: boolean }).yes)
+    mail()
+    return asksFor(db, u.id)
   })
   app.get('/api/me/cook/preview', async q => cookPage(db, user(q, 'cook').id, true))
   app.put('/api/me/cook', body({
@@ -406,6 +421,7 @@ export async function buildApp(db: Db, o: Options = {}) {
       waiting: stoppedCook(db, u.id) ? db.all(`SELECT b.id, b.slot, b.hours, c.name, c.email FROM bookings b JOIN users c ON c.id=b.client_id WHERE b.cook_id=? AND b.status='booked' ORDER BY b.slot`, u.id) : [] }))
   })
   app.get('/api/admin/today', async q => { team(q); return today(db) })
+  app.get('/api/admin/feedback', async q => { team(q); return teamFeedback(db) })
   app.get('/api/admin/reviews', async q => { team(q); return teamReviews(db) })
   app.post('/api/admin/reviews/:id', { schema: { params, ...body({ hidden: oneOf(['', ...HIDE_KEYS]) }).schema } }, async q => {
     decideReview(db, team(q).id, idOf(q), (q.body as { hidden: string }).hidden)

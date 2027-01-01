@@ -128,12 +128,23 @@ export const slotHour = (s: Slot) => Number(s.slice(11, 13))
 /** Whether two visits are too close together for one cook. */
 export const clash = (a: Slot, aHours: number, b: Slot, bHours: number) => slotDate(a) === slotDate(b) && slotHour(a) < slotHour(b) + bHours + GAP_HOURS && slotHour(b) < slotHour(a) + aHours + GAP_HOURS
 
+/** Making one of these takes far longer than using it, and one search for a cook needs hundreds. */
+const clocks = new Map<string, Intl.DateTimeFormat>(), hours = new Map<string, Slot>()
+const clockOf = (zone: string) => {
+  let f = clocks.get(zone)
+  if (!f) clocks.set(zone, f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }))
+  return f
+}
 /** The current local time in a zone, in a form that sorts together with slots. */
 export function localNow(zone: string, at: Date = new Date()): Slot {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
-  }).formatToParts(at).map(x => [x.type, x.value]))
-  return `${p.year}-${p.month}-${p.day}T${p.hour}`
+  // The answer stays the same for a quarter of an hour, also where clocks are not a whole number of hours apart.
+  const key = `${zone} ${Math.floor(at.getTime() / 900_000)}`, known = hours.get(key)
+  if (known) return known
+  const p = Object.fromEntries(clockOf(zone).formatToParts(at).map(x => [x.type, x.value]))
+  if (hours.size > 500) hours.clear()
+  const now = `${p.year}-${p.month}-${p.day}T${p.hour}`
+  hours.set(key, now)
+  return now
 }
 /** Hours from now until a visit starts, below zero once it has started. Both are local times, so a change of the clocks can make it an hour wrong. */
 export function hoursUntil(s: Slot, zone: string, at: Date = new Date()): number {
@@ -241,6 +252,20 @@ export interface BookingSummary {
   /** How many cooks got the same request, and whether another one has accepted. */
   group: { cooks: number; taken: boolean } | null
 }
+/** When a cook cancels a booked visit, this many cooks nearby are asked to take it, if there are still this many hours to go. */
+export const MAX_ASKED = 6, REPLACE_HOURS = 3
+/** What came of asking other cooks, for the client. An offer carries the whole new price. `nextId` is the visit with the cook they chose. */
+export interface Replacement {
+  asked: number; waiting: number; open: boolean; nextId: number | null
+  offers: { id: number; name: string; face: string | null; rating: Rating | null; miles: number | null; totalCents: number }[]
+}
+/** A visit another cook cancelled, for a cook who could take it. It doesn't say who the client is or what the allergies are. */
+export interface CookAsk { id: number; slot: Slot; hours: number; place: string; miles: number | null; people: number; dishes: string[]; allergies: boolean; earnCents: number; said: boolean }
+/** How a visit went, from the cook to the team. */
+export const WENT = { good: 'It went well', trouble: 'There was some trouble', never: 'I don’t want to go back' } as const
+export type Went = keyof typeof WENT
+export interface VisitFeedback { went: Went; body: string }
+export interface TeamFeedback extends VisitFeedback { id: number; cook: string; cookEmail: string; client: string; at: string }
 /** Another cook who could take the same visit, with the offered times that suit them. */
 export interface AlsoCook { id: number; name: string; face: string | null; rating: Rating | null; miles: number | null; rateCents: number; slots: Slot[]; dishes: string[] }
 export interface Invite { code: string; joined: number; visited: number }
@@ -265,6 +290,10 @@ export interface Booking extends BookingSummary {
   /** From booking on. Both people have the same number, so each can tell that the other is the right person. */
   arrival: Arrival | null
   review: VisitReview | null
+  /** Only for the client, after a cook cancelled. */
+  replacement: Replacement | null
+  /** Only for the cook: their own notes about this client's kitchen, and what they told the team about this visit. */
+  kitchenNote: string; feedback: VisitFeedback | null
   /** What the client pays in total. */
   totalCents: number
   payMode: PayMode; payment: Payment | null; tip: Tip | null

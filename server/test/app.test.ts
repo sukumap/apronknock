@@ -1211,6 +1211,10 @@ test('a test site opens only with the access code', async () => {
   const signUp = { method: 'POST' as const, url: '/api/signup', payload: { role: 'client', name: 'A Stranger', email: 'stranger@example.com', password: 'long enough 1' } }
   assert.equal((await site.inject(signUp)).statusCode, 403)
   assert.equal(db.get("SELECT 1 FROM users WHERE email='stranger@example.com'"), undefined)
+  // Being signed in isn't enough either: everything personal stays shut without the code.
+  const signedIn = (method: Method, url: string, who: string, cookie = '', payload?: object) => site.inject({ method, url, headers: { authorization: `Bearer ${tokens[who]}`, cookie }, ...(payload ? { payload } : {}) })
+  const personal = [['POST', '/api/me/data', 'sam', { password: DEMO_PASSWORD }], ['GET', '/api/me/cook/asks', 'rosa'], ['GET', '/api/admin/feedback', 'team'], ['GET', '/api/bookings', 'sam'], ['GET', '/api/me', 'sam']] as const
+  for (const [method, url, who, payload] of personal) { const r = await signedIn(method, url, who, '', payload); assert.equal(r.statusCode, 403, url); assert.match(r.json().error, /test site/, url) }
   assert.equal((await get('/api/health')).statusCode, 200, 'the hosting company can still see that it runs')
   const no = await enter('wrong code 1')
   assert.equal(no.statusCode, 403); assert.equal(no.headers['set-cookie'], undefined)
@@ -1218,6 +1222,7 @@ test('a test site opens only with the access code', async () => {
   assert.equal(yes.statusCode, 303); assert.match(set, /HttpOnly; SameSite=Lax; Secure/); assert.ok(!set.includes(code))
   const cookie = set.split(';')[0]!
   for (const url of ['/', '/secret.js', '/api/cooks']) assert.equal((await get(url, cookie)).statusCode, 200, url)
+  for (const [method, url, who, payload] of personal) assert.equal((await signedIn(method, url, who, cookie, payload)).statusCode, 200, url)
   assert.equal((await get('/', `${cookie}x`)).statusCode, 403)
   for (let i = 0; i < 100; i++) await enter('wrong code 2', `198.51.100.${i}`)
   assert.match((await enter(code, '203.0.113.9')).body, /Too many wrong codes/)
@@ -1228,4 +1233,126 @@ test('a test site opens only with the access code', async () => {
     assert.equal((await shut.inject({ method: 'POST', url: '/test-access', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: `code=${short}` })).statusCode, 403)
     await shut.close()
   }
+})
+
+const cookId = (who: string) => db.get('SELECT id FROM users WHERE email=?', `${who}@example.com`)!.id as number
+/** Every sample cook is free all the time, and signed in. */
+async function allFree() {
+  for (const n of ['wei', 'arjun', 'elena', 'daniel']) tokens[n] = (await app.inject({ method: 'POST', url: '/api/login', payload: { email: `${n}@example.com`, password: DEMO_PASSWORD } })).json().token
+  for (const { user_id } of db.all('SELECT user_id FROM cooks')) for (let d = 0; d < 7; d++) for (const h of [9, 13, 17]) db.run('INSERT OR IGNORE INTO weekly_hours VALUES(?,?,?)', user_id, d, h)
+}
+const asks = (who: string) => ok(who, 'GET', '/me/cook/asks') as Promise<any[]>
+const told = async (who: string) => (await ok(who, 'GET', '/me/notices')).list.map((n: any) => n.text) as string[]
+
+test('when a cook cancels a booked visit, others are asked and the client chooses with the new price', async () => {
+  await allFree()
+  // Imani makes Caribbean food too, so a dish from that part of the shared menu is on both menus.
+  const both = (await rosa()).menu.find((d: any) => d.cuisine === 'Caribbean')
+  let b = await booked()
+  b = await act('sam', b, 'addDish', { dish: both.key })
+  b = await act('rosa', b, 'agreeDish', { id: b.dishes[1]!.id, terms: b.terms })
+  b = await act('rosa', b, 'agreeList', { terms: b.terms }); b = await act('sam', b, 'agreeList', { terms: b.terms })
+  b = await act('sam', b, 'book', { terms: b.terms, method: await wallet() })
+  await act('rosa', b, 'cancel')
+  const [k] = await asks('imani')
+  assert.deepEqual([k.id, k.slot, k.place, k.allergies, k.said, k.earnCents], [b.id, b.slot, 'Royal Oak, MI', false, false, 4200 * 3])
+  assert.ok(!JSON.stringify(k).includes('Sam') && !JSON.stringify(k).includes('Sample Street'), 'a cook who is asked doesn’t learn who it is')
+  assert.deepEqual(await asks('rosa'), [], 'the cook who cancelled isn’t asked')
+  await fails(404, 'imani', 'GET', `/bookings/${b.id}`)
+  let mine = await ok('sam', 'GET', `/bookings/${b.id}`)
+  assert.deepEqual([mine.replacement.open, mine.replacement.offers.length, mine.turn], [true, 0, null])
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/pickCook`, { id: k.id })
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/pickCook`, { id: cookId('imani') })
+  await ok('imani', 'POST', `/me/cook/asks/${b.id}`, { yes: true })
+  assert.ok((await told('sam')).some(t => /^Imani K\. can take/.test(t)))
+  // A new price afterwards doesn't change what the client was shown.
+  db.run('UPDATE cooks SET rate_cents=9900 WHERE user_id=?', cookId('imani'))
+  mine = await ok('sam', 'GET', `/bookings/${b.id}`)
+  assert.deepEqual(mine.replacement.offers.map((o: any) => [o.name, o.totalCents]), [['Imani K.', 12600]])
+  assert.equal(mine.turn.text, 'Choose another cook')
+  assert.equal(db.get("SELECT count(*) n FROM bookings WHERE cook_id=? AND status IN ('planning','booked')", cookId('imani'))!.n, 0, 'nothing is booked before the client says yes')
+  mine = await ok('sam', 'POST', `/bookings/${b.id}/pickCook`, { id: cookId('imani') })
+  let n: Booking = await ok('imani', 'GET', `/bookings/${mine.replacement.nextId}`)
+  assert.deepEqual([n.status, n.slot, n.rateCents, n.street, n.payment, n.dishes.map(d => d.name), n.items.length], ['planning', b.slot, 4200, null, null, b.dishes.map(d => d.name), b.items.length])
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/pickCook`, { id: cookId('imani') })
+  assert.deepEqual(await asks('imani'), [])
+  n = await act('imani', n, 'agreeList', { terms: n.terms })
+  n = await act('sam', n, 'book', { terms: n.terms, method: await wallet() })
+  assert.deepEqual([n.status, n.payment!.cents], ['booked', 12600])
+})
+
+test('a new cook sees the allergies before agreeing, and a cook who got busy can’t be chosen', async () => {
+  await allFree()
+  let b = await booked({ noAllergies: false, allergens: ['Peanuts'] })
+  db.run("UPDATE booking_dishes SET name='Jollof rice' WHERE booking_id=?", b.id)
+  await act('rosa', b, 'cancel')
+  assert.equal((await asks('imani'))[0].allergies, true)
+  assert.ok(!JSON.stringify(await asks('imani')).includes('Peanut'))
+  await ok('imani', 'POST', `/me/cook/asks/${b.id}`, { yes: true })
+  db.run('INSERT INTO date_hours VALUES(?,?,0)', cookId('imani'), b.slot!)
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/pickCook`, { id: cookId('imani') })
+  db.run('DELETE FROM date_hours')
+  const n = await ok('imani', 'GET', `/bookings/${(await ok('sam', 'POST', `/bookings/${b.id}/pickCook`, { id: cookId('imani') })).replacement.nextId}`)
+  assert.deepEqual([n.allergens, n.dishes[0].agreed, n.turn.who], [['Peanuts'], false, 'cook'])
+})
+
+test('nobody is asked too late or for a visit that wasn’t booked, and the client can say no', async () => {
+  await allFree()
+  let b = await planned()
+  await act('rosa', b, 'cancel')
+  assert.equal((await ok('sam', 'GET', `/bookings/${b.id}`)).replacement, null)
+  const again = async () => { b = await booked(); db.run("UPDATE booking_dishes SET name='Jollof rice' WHERE booking_id=?", b.id) }
+  await again()
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow('America/New_York', new Date(Date.now() + 2 * 3_600_000)), b.id)
+  await act('rosa', b, 'cancel')
+  assert.equal(db.get('SELECT count(*) n FROM asks')!.n, 0)
+  await again(); await act('rosa', b, 'cancel')
+  await ok('imani', 'POST', `/me/cook/asks/${b.id}`, { yes: true })
+  await act('sam', b, 'noCook')
+  assert.ok((await told('imani')).includes('A visit you offered to take doesn’t need you any more'))
+  await fails(409, 'imani', 'POST', `/me/cook/asks/${b.id}`, { yes: false })
+  await again(); await act('rosa', b, 'cancel')
+  await ok('imani', 'POST', `/me/cook/asks/${b.id}`, { yes: false })
+  await fails(409, 'imani', 'POST', `/me/cook/asks/${b.id}`, { yes: true })
+  assert.ok((await told('sam')).includes('None of the cooks we asked can take your cancelled visit'))
+  // A cook who closes their account also leaves clients behind, who have to hear it.
+  await again(); await ok('rosa', 'POST', '/me/delete', { password: DEMO_PASSWORD })
+  assert.equal((await asks('imani')).length, 1)
+  assert.equal((await told('sam'))[0], 'Former member cancelled your visit')
+})
+
+test('kitchen notes stay with one cook, and feedback goes only to the team', async () => {
+  let b = await booked()
+  b = await act('rosa', b, 'kitchenNote', { body: 'The oven runs hot.' })
+  assert.equal(b.kitchenNote, 'The oven runs hot.')
+  await fails(403, 'sam', 'POST', `/bookings/${b.id}/kitchenNote`, { body: 'x' })
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/feedback`, { key: 'good' })
+  db.run("UPDATE bookings SET status='completed' WHERE id=?", b.id)
+  await fails(400, 'rosa', 'POST', `/bookings/${b.id}/feedback`, { key: 'toString' })
+  b = await act('rosa', b, 'feedback', { key: 'never', body: 'Nobody was home.' })
+  assert.deepEqual(b.feedback, { went: 'never', body: 'Nobody was home.' })
+  const seen = JSON.stringify([await ok('sam', 'GET', `/bookings/${b.id}`), await ok('sam', 'GET', '/me/notices'), await ok('sam', 'POST', '/me/data', { password: DEMO_PASSWORD })])
+  assert.ok(!seen.includes('runs hot') && !seen.includes('Nobody was home'))
+  await fails(403, 'rosa', 'GET', '/admin/feedback')
+  const [f] = await ok('team', 'GET', '/admin/feedback')
+  assert.deepEqual([f.went, f.body, f.client], ['never', 'Nobody was home.', 'Sam Taylor'])
+  assert.ok((await told('team')).some(t => /doesn’t want to go back/.test(t)))
+  await ok('sam', 'POST', '/me/delete', { password: DEMO_PASSWORD })
+  assert.equal(db.get('SELECT count(*) n FROM kitchen_notes')!.n, 0)
+  assert.equal(db.get('SELECT body FROM visit_feedback')!.body, '')
+})
+
+test('people can download what the app holds about them, and nothing private about others', async () => {
+  const b = await booked({ noAllergies: false, allergens: ['Peanuts'], message: 'See you soon' })
+  await act('rosa', b, 'kitchenNote', { body: 'The oven runs hot.' })
+  await fails(403, 'sam', 'POST', '/me/data', { password: 'wrong-password' })
+  await fails(403, 'team', 'POST', '/me/data', { password: DEMO_PASSWORD })
+  const mine = await ok('sam', 'POST', '/me/data', { password: DEMO_PASSWORD }), theirs = await ok('rosa', 'POST', '/me/data', { password: DEMO_PASSWORD })
+  assert.deepEqual([mine.account.email, mine.profile.zip, mine.visits[0].id, mine.visits[0].allergens, mine.payments.payments[0].cents], ['sam@example.com', '48067', b.id, ['Peanuts'], 11400])
+  assert.ok(JSON.stringify(mine.visits).includes('See you soon'))
+  assert.equal(theirs.kitchenNotes[0].body, 'The oven runs hot.')
+  assert.ok(theirs.usualHours.length && theirs.profile.dishes.length)
+  for (const secret of ['scrypt', db.get("SELECT pass FROM users WHERE email='sam@example.com'")!.pass, 'sam@example.com']) assert.ok(!JSON.stringify(theirs).includes(secret), secret)
+  await act('rosa', b, 'cancel')
+  assert.ok(!JSON.stringify(await ok('rosa', 'POST', '/me/data', { password: DEMO_PASSWORD })).match(/100 Sample Street|Peanuts"/), 'a visit that is off no longer shows the address or allergies')
 })

@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto'
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, CHECK_IN_HOURS, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, LATE_HOURS, MILE_TENTHS, NEEDS_DAYS, OPEN_STATUSES, OVERDUE_HOURS, VISIT_HOURS, WAY_HOURS, addDays, clash, dishWarning, dollars, everyText, hoursUntil, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, CHECK_IN_HOURS, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, LATE_HOURS, MILE_TENTHS, NEEDS_DAYS, OPEN_STATUSES, OVERDUE_HOURS, VISIT_HOURS, WAY_HOURS, WENT, addDays, clash, dishWarning, dollars, everyText, hoursUntil, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
-import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, TodayVisit, VisitCosts } from '@cook/shared'
+import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, TodayVisit, VisitCosts, Went } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther, tellTeam } from './email.ts'
@@ -11,6 +11,7 @@ import { milesBetween, placeOf } from './places.ts'
 import { weatherFor } from './weather.ts'
 import type { Forecast } from './weather.ts'
 import { regularOf, seriesOf, topUp } from './series.ts'
+import { askOthers, noCook, pickCook, replacementOf } from './replace.ts'
 import { alsoCooks, groupOf } from './together.ts'
 import { addTip, chargeLate, forgetPayment, payAgain, paymentDue, paymentOf, savePayment, tipOf, totalOf } from './payments.ts'
 
@@ -65,10 +66,11 @@ function load(db: Db, userId: number, id: number): { b: Row; role: Role } {
 
 function summary(db: Db, b: Row, role: Role): BookingSummary {
   const n = names(db, b), asked = b.status === 'booked' || b.status === 'completed' ? db.get(`SELECT 1 FROM series WHERE base_id=? AND status='asked'`, b.id) : undefined
+  const choose = role === 'client' && b.status === 'cancelled' && !!replacementOf(db, b)?.offers.length
   return {
     id: b.id, status: b.status, with: n[other(role)], slot: b.slot, offered: JSON.parse(b.offered), counter: b.counter, hours: b.hours, city: b.city, state: b.state,
     unread: db.get('SELECT count(*) n FROM messages WHERE booking_id=? AND id>? AND by_role IS NOT ?', b.id, b[`${role}_read`], role)!.n,
-    turn: turnOf({ status: b.status, dishes: dishRows(db, b.id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, move: moveOf(b) }) ?? (asked ? { who: 'cook', text: 'Answer the regular visits', step: 'book' } : null),
+    turn: turnOf({ status: b.status, dishes: dishRows(db, b.id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, move: moveOf(b) }) ?? (asked ? { who: 'cook', text: 'Answer the regular visits', step: 'book' } : choose ? { who: 'client', text: 'Choose another cook', step: 'time' } : null),
     every: db.get(`SELECT every FROM series WHERE id=? AND status='on'`, b.series_id)?.every ?? null,
     group: groupOf(db, b),
   }
@@ -90,6 +92,9 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
     dishes: dishRows(db, id), items: itemRows(db, id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, terms: b.terms,
     arrival: stopped ? null : arrivalOf(db, b), cookFace: k?.face ?? null, cookCheckedOn: k?.check_date ?? null,
     checks: JSON.parse(b.checks), review: (db.get('SELECT stars, body, reply, hidden, looked FROM reviews WHERE booking_id=?', id) as Booking['review'] | undefined) ?? null,
+    replacement: role === 'client' ? replacementOf(db, b) : null,
+    kitchenNote: role === 'cook' && !stopped ? db.get('SELECT body FROM kitchen_notes WHERE cook_id=? AND client_id=?', b.cook_id, b.client_id)?.body ?? '' : '',
+    feedback: role === 'cook' ? (db.get('SELECT went, body FROM visit_feedback WHERE booking_id=?', id) as Booking['feedback'] | undefined) ?? null : null,
     // The cook sees whether the visit is paid, not how.
     late: payMode === 'off' ? null : lateOf(db, b), tip: tipOf(db, id, role),
     totalCents: totalOf(b), payMode, payment: payment && { ...payment, method: role === 'client' ? payment.method : '' },
@@ -302,7 +307,11 @@ export const ACTIONS: Record<string, Rule> = {
     forgetPayment(db, b.id)
     if (pay) chargeLate(db, b)
     note(db, b.id, `${names(db, b)[role]} cancelled this visit${pay ? `. ${dollars(pay)} goes to the cook, because it was less than ${late!.hours} hours before` : ''}`)
+    if (role === 'cook' && b.status === 'booked') askOthers(db, b)
   } },
+  /* another cook, after the first one cancelled */
+  pickCook: { who: 'client', in: ['cancelled'], run(db, b, _r, a) { pickCook(db, b, need(a.id, 'cook')) } },
+  noCook: { who: 'client', in: ['cancelled'], run(db, b) { noCook(db, b) } },
 
   /** Suggests another time for a visit that already has one. Nothing changes until the other person agrees. */
   move: { in: PLAN, run(db, b, role, a) {
@@ -541,6 +550,22 @@ export const ACTIONS: Record<string, Rule> = {
     must(paymentOf(db, b.id, 'client')?.status === 'failed', 'There is nothing to pay for this visit.', 409)
     payAgain(db, b, a.method)
   } },
+  /** What a cook wants to remember about this kitchen. Nobody else can read it, and an empty one is deleted. */
+  kitchenNote: { who: 'cook', in: ['booked', 'completed'], run(db, b, _r, a) {
+    const body = need(a.body, 'note').trim()
+    must(!stoppedCook(db, b.cook_id), 'Our team has paused your account. Write to us.', 403)
+    must(body.length <= 1000, 'Keep the note under 1,000 characters.')
+    if (body) db.run('INSERT INTO kitchen_notes(cook_id,client_id,body) VALUES(?1,?2,?3) ON CONFLICT DO UPDATE SET body=?3, at=CURRENT_TIMESTAMP', b.cook_id, b.client_id, body)
+    else db.run('DELETE FROM kitchen_notes WHERE cook_id=? AND client_id=?', b.cook_id, b.client_id)
+  } },
+  /** How the visit went, for the team only. Sending it again replaces the first one. */
+  feedback: { who: 'cook', in: ['completed'], run(db, b, _r, a) {
+    const went = need(a.key, 'answer') as Went
+    must(Object.hasOwn(WENT, went), 'Choose how it went first.')
+    const was = db.get('SELECT went FROM visit_feedback WHERE booking_id=?', b.id)?.went
+    db.run('INSERT INTO visit_feedback(booking_id,went,body) VALUES(?1,?2,?3) ON CONFLICT DO UPDATE SET went=?2, body=?3, at=CURRENT_TIMESTAMP', b.id, went, (a.body ?? '').trim())
+    if (went === 'never' && was !== went) tellTeam(db, `A cook doesn’t want to go back after visit ${b.id}`)
+  } },
   /** One review for each finished visit. Sending it again replaces the first one. */
   review: { who: 'client', in: ['completed'], run(db, b, _r, a) {
     const stars = need(a.stars, 'stars'), first = !db.get('SELECT 1 FROM reviews WHERE booking_id=?', b.id)
@@ -593,5 +618,8 @@ export function today(db: Db): TodayVisit[] {
 export function cancelAll(db: Db, userId: number, role: Role, payMode: PayMode) {
   if (role === 'client' && payMode !== 'off') for (const b of db.all(`SELECT * FROM bookings WHERE client_id=? AND status IN ('planning','booked')`, userId)) must(!lateOf(db, b)?.now, 'You have a visit very soon. Cancel it first, so that you see what it costs.', 409)
   db.run(`UPDATE series SET status='stopped' WHERE ${role}_id=?`, userId)
-  for (const b of db.all(`SELECT * FROM bookings WHERE ${role}_id=? AND status IN ('requested','countered','planning','booked')`, userId)) ACTIONS.cancel!.run(db, b, role, {}, userId, 'off')
+  for (const b of db.all(`SELECT * FROM bookings WHERE ${role}_id=? AND status IN ('requested','countered','planning','booked')`, userId)) {
+    ACTIONS.cancel!.run(db, b, role, {}, userId, 'off')
+    alertOther(db, b.id, role, 'cancel', names(db, b)[role])
+  }
 }

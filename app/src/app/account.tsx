@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { Page } from '../components/Page'
 import { SecondCode } from '../components/SecondCode'
+import { MyData } from '../components/MyData'
 import { StateField, isState } from '../components/StateField'
 import { Button, Field, Panel, Problem, Row, Stack, T, Tick } from '../components/ui'
 import { api } from '../lib/api'
@@ -23,7 +24,7 @@ export default function Account() {
       {me?.role === 'admin' ? <SecondCode /> : null}
       <Password />
       <Row><Button label="Sign out" onPress={() => void leave()} /></Row>
-      {me && me.role !== 'admin' ? <Close /> : null}
+      {me && me.role !== 'admin' ? <><MyData /><Close /></> : null}
     </Page>
   )
 }

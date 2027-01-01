@@ -56,6 +56,16 @@ A cook stays hidden from clients until the profile, food certificate, interview,
 
 Most of the rules (visit length, start times, days ahead, who brings which utensil, the checklists) are at the top of [`shared/index.ts`](shared/index.ts).
 
+## When things change, and what people can see
+
+**When a cook cancels a booked visit.** Up to six cooks nearby who are free at that time and make at least one of the dishes are asked at once, if there are three hours or more to go (`server/src/replace.ts`). They see the town, time, dishes and whether there are allergies, not who the client is. The client sees each offer with its price and says yes or no. Nothing is booked before that: the new cook first checks the allergies and the list. The client pays the new cook's price. Whether the business should cover a difference isn't decided.
+
+**Notes and feedback from cooks.** A cook's notes about a kitchen are only for that cook, and the feedback on a visit is only for the team. Neither is in the client's copy of their data, which says so. A lawyer should check that, because some state privacy laws let people ask for what is written about them.
+
+**A copy of my data.** Clients and cooks can download one file with what the app holds about them, on the account page, after giving their password (`server/src/mydata.ts`). When you add a table with personal data, add it there and in `leave.ts`.
+
+**Busy days.** `npm run busy-day` starts its own server with 300 made-up cooks and 1,000 clients in a temporary folder, and pretends that 300 people use it at once. It never touches your data. On January 1, 2027, 50 people who never stopped tapping waited less than 0.1 seconds, and with 300 of them 95 of 100 answers came within about half a second, with a few waits of around five seconds. That was on a cloud computer, so run it again on the real server. `npm run busy-day -- 500 60` tries 500 people for a minute.
+
 ## The team page
 
 - **Money back.** Under Payments, the team can cancel a late fee that wasn't paid, or give back all or part of a visit, late fee or tip. It works in practice mode. The money always comes off the cook's pay (decided on January 1, 2027), off the next pay if the cook was already paid. When a client gets money back isn't decided, so the team looks at each case. **A lawyer has to check the rule before real money moves**, because what may be taken from pay, and how cooks agree to it, depends on the state and on whether cooks count as contractors. The app tells cooks the rule on the pages about cooking with us, in the questions, the terms and their earnings (`REFUND_RULE`). The reasons are in `shared/payments.ts`. A payment company has to fill in `refund` next to `charge` in `server/src/payments.ts`, and getting money back from a cook who was already paid out depends on that company.
