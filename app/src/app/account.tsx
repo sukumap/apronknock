@@ -52,7 +52,7 @@ function Remembered({ h }: { h: Household }) {
 }
 interface Mail { id: number; subject: string; at: string }
 function Alerts({ on }: { on: boolean }) {
-  const { setMe } = useSession(), a = useAction(), [open, setOpen] = useState(false), { data } = useLoad<{ practice: boolean; emails: Mail[] }>('/me/emails')
+  const go = useRouter(), { setMe } = useSession(), a = useAction(), [open, setOpen] = useState(false), { data } = useLoad<{ practice: boolean; emails: Mail[] }>('/me/emails')
   return (
     <Stack gap={8}>
       <T size="heading">Email alerts</T>
@@ -63,6 +63,7 @@ function Alerts({ on }: { on: boolean }) {
         {data.emails.length ? <Row><Button small label={open ? 'Hide the emails' : `Show ${data.emails.length} email${data.emails.length > 1 ? 's' : ''}`} onPress={() => setOpen(!open)} /></Row> : <T soft>Nothing so far.</T>}
         {open ? data.emails.map(m => <Stack key={m.id} gap={0}><T bold>{m.subject}</T><T soft size="small">{new Date(m.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</T></Stack>) : null}
       </Panel> : null}
+      <Row><Button kind="quiet" label="Alerts on your phone" onPress={() => go.push('/alerts')} /></Row>
     </Stack>
   )
 }

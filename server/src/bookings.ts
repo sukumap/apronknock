@@ -5,7 +5,7 @@ import {
 import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, TodayVisit, VisitCosts } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
-import { alertOther } from './email.ts'
+import { alertOther, tellTeam } from './email.ts'
 import { Oops, must } from './errors.ts'
 import { milesBetween, placeOf } from './places.ts'
 import { weatherFor } from './weather.ts'
@@ -288,7 +288,7 @@ export const ACTIONS: Record<string, Rule> = {
     must(m && canMove(b), 'That new time is no longer open.', 409)
     must(m.by !== role, 'The other person has to agree to this one.')
     must(openSlots(db, b.cook_id, b.zone, b.hours, b.id).includes(m.slot), 'That time was taken in the meantime. Say no to it, then suggest another.', 409)
-    db.run('UPDATE bookings SET slot=?, move_slot=NULL, move_by=NULL, way_at=NULL, in_at=NULL WHERE id=?', m.slot, b.id)
+    db.run('UPDATE bookings SET slot=?, move_slot=NULL, move_by=NULL, way_at=NULL, in_at=NULL, reminded=0, warned=0 WHERE id=?', m.slot, b.id)
     note(db, b.id, `The visit moved to ${longSlot(m.slot, b.hours)}.`)
   } },
   /** Says no to a new time, or takes back your own suggestion. */
@@ -322,6 +322,7 @@ export const ACTIONS: Record<string, Rule> = {
     const body = need(a.body, 'description').trim()
     must(body, 'Describe the problem first.')
     db.run('INSERT INTO reports(booking_id,user_id,body) VALUES(?,?,?)', b.id, userId, body)
+    tellTeam(db, `New report about visit ${b.id}`)
   } },
 
   /* the dishes */
@@ -418,6 +419,8 @@ export const ACTIONS: Record<string, Rule> = {
     must(c.street && c.city && c.state && c.zip, 'Add your street address in your account so the cook can find you.', 422)
     if (payMode !== 'off') savePayment(db, b, a.method, 'saved')
     db.run(`UPDATE bookings SET status='booked', street=?, entry_notes=?, city=?, state=?, zip=?, door=? WHERE id=?`, `${c.street}, ${c.city}, ${c.state} ${c.zip}`, c.entry_notes, c.city, c.state, c.zip, newDoor(), b.id)
+    // Whoever books a visit for tomorrow doesn't need to hear about it a minute later.
+    if (hoursUntil(b.slot, b.zone) < 24) db.run('UPDATE bookings SET reminded=max(reminded,1) WHERE id=?', b.id)
     note(db, b.id, `Booked for ${longSlot(b.slot, b.hours)}.`)
   } },
 
@@ -515,6 +518,7 @@ export const ACTIONS: Record<string, Rule> = {
     must(body, 'Say what is wrong with it first.')
     must(r && !r.looked, 'The team already knows about this review.', 409)
     db.run("UPDATE reviews SET ask=?, looked='open' WHERE booking_id=?", body, b.id)
+    tellTeam(db, 'A cook asks you to look at a review')
   } },
 }
 

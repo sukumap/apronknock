@@ -8,6 +8,7 @@ import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
 import { sendWaiting } from '../src/email.ts'
+import { remind } from '../src/reminders.ts'
 import { cleanJpeg } from '../src/photos.ts'
 import { weatherFor, weatherService } from '../src/weather.ts'
 import { DEMO_PASSWORD, newerSamples, samplePhotos, seed } from '../src/seed.ts'
@@ -812,4 +813,35 @@ test('the cook checks in and out on the day, and the team sees who is late', asy
   for (const c of CHECKLIST.filter(c => c.stage === 'finish')) await act('rosa', b, 'check', { key: c.key, on: true })
   b = await act('rosa', b, 'complete')
   assert.ok(b.arrival!.outAt, 'finishing checks out too')
+})
+
+test('alerts have a page of their own, follow each person’s choice, and remind once', async () => {
+  const mine = async (who: string) => await ok(who, 'GET', '/me/notices'), texts = async (who: string) => (await mine(who)).list.map((n: any) => n.text)
+  await ok('sam', 'PUT', '/me/phone', { kinds: ['reminders'] })
+  await ok('sam', 'PUT', '/me/alerts', { on: false })
+  const b = await booked()
+  assert.ok((await mine('rosa')).unread > 0)
+  await ok('rosa', 'GET', `/bookings/${b.id}`)
+  assert.equal((await mine('rosa')).unread, 0, 'opening the visit is enough')
+  assert.ok((await mine('sam')).list.every((n: any) => !n.phone), 'only reminders go to the phone')
+  assert.equal((await ok('sam', 'GET', '/me/emails')).emails.length, 0)
+  const before = (await texts('sam')).length, at = (hours: number) => new Date(Date.now() + hours * 3_600_000)
+  db.run('UPDATE bookings SET slot=?, reminded=0 WHERE id=?', localNow(b.zone, at(30)), b.id)
+  remind(db); assert.equal((await texts('sam')).length, before)
+  remind(db, at(7)); remind(db, at(8))
+  assert.match((await texts('sam'))[0], /^Rosa M\. comes (today|tomorrow) at .*Is everything on the list ready\?$/)
+  assert.equal((await texts('sam')).length, before + 1)
+  assert.equal((await mine('sam')).list[0].phone, true)
+  remind(db, at(28.5)); remind(db, at(28.6))
+  assert.equal((await texts('sam')).length, before + 2)
+  assert.match((await texts('rosa'))[0], /^You cook for Sam T\. /)
+  remind(db, at(31.5)); remind(db, at(31.6))
+  assert.deepEqual(await texts('team'), [`Nobody checked in for visit ${b.id}`])
+  const top = (await mine('sam')).list[0].id
+  await ok('sam', 'POST', '/me/notices/read', { id: top })
+  assert.equal((await mine('sam')).unread, 0)
+  db.run("UPDATE bookings SET slot=?, status='completed' WHERE id=?", `${addDays(slotDate(localNow(b.zone)), -2)}T09`, b.id)
+  const noon = new Date(`${slotDate(localNow(b.zone))}T17:30:00Z`)
+  remind(db, noon); remind(db, noon)
+  assert.equal((await texts('sam')).filter((t: string) => t.startsWith('Today is the last day to eat')).length, 1)
 })

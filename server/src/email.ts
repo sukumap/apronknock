@@ -1,5 +1,5 @@
 import { APP_NAME, other } from '@cook/shared'
-import type { Role } from '@cook/shared'
+import type { NoticeKind, Role } from '@cook/shared'
 import type { Db } from './db.ts'
 
 /** Hands a message to an email company. It must throw when the message wasn't accepted, so it is tried again. */
@@ -23,29 +23,42 @@ const QUIET: Record<string, (who: string) => string> = {
   message: w => `${w} sent you a message`, addDish: w => `${w} suggested a dish`, agreeList: w => `${w} agreed to the list of who brings what`,
 }
 
-/** Puts an email in the queue for the other person in a visit. It never repeats what was written in the app. */
+/**
+ * Tells someone about something: on the Alerts page, on their phone and by email, as far as they want that.
+ * A real phone alert needs the apps in the app stores. Until then `phone` only marks what would have been sent.
+ * The text can show on a locked screen, so it never says what a message or an allergy is about.
+ */
+export function tell(db: Db, userId: number, kind: NoticeKind, text: string, path: string) {
+  const u = db.get('SELECT alerts, phone FROM users WHERE id=? AND deleted=0', userId)
+  if (!u) return
+  db.run('INSERT INTO notices(user_id,kind,text,path,phone) VALUES(?,?,?,?,?)', userId, kind, text, path, Number((JSON.parse(u.phone) as string[]).includes(kind)))
+  if (u.alerts) db.run('INSERT INTO emails(user_id,subject,body) VALUES(?,?,?)', userId, text, `${text}.\n\nOpen it: ${PUBLIC_URL}${path}\n\nYou can turn these emails off on your ${APP_NAME} account page.`)
+}
+/** Tells everyone in the team. */
+export const tellTeam = (db: Db, text: string) => { for (const u of db.all("SELECT id FROM users WHERE role='admin' AND deleted=0")) tell(db, u.id, 'visits', text, '/admin') }
+
+/** Tells the other person in a visit. It never repeats what was written in the app. */
 export function alertOther(db: Db, bookingId: number, by: Role, action: string, who: string) {
   const to = other(by), b = db.get(`SELECT ${to}_id id, ${to}_read seen, ${to}_mailed mailed, (SELECT max(id) FROM messages WHERE booking_id=?1) last FROM bookings WHERE id=?1`, bookingId)!
   const text = EVENTS[action] ?? (b.mailed > b.seen ? undefined : QUIET[action])
-  if (!text || !db.get('SELECT 1 FROM users WHERE id=? AND alerts=1 AND deleted=0', b.id)) return
-  db.run('INSERT INTO emails(user_id,subject,body) VALUES(?,?,?)', b.id, text(who), `${text(who)}.\n\nOpen the visit: ${PUBLIC_URL}/visits/${bookingId}\n\nYou can turn these emails off on your ${APP_NAME} account page.`)
+  if (!text) return
+  tell(db, b.id, action === 'message' ? 'messages' : 'visits', text(who), `/visits/${bookingId}`)
   db.run(`UPDATE bookings SET ${to}_mailed=? WHERE id=?`, b.last ?? 0, bookingId)
 }
 
 /** One email for the first question or answer, then nothing more until the person has opened it. */
 export function alertTalk(db: Db, talkId: number, by: Role, who: string) {
   const to = other(by), t = db.get(`SELECT ${to}_id id, ${to}_read seen, ${to}_mailed mailed, (SELECT max(id) FROM talk_messages WHERE talk_id=?1) last FROM talks WHERE id=?1`, talkId)!
-  if (t.mailed > t.seen || !db.get('SELECT 1 FROM users WHERE id=? AND alerts=1 AND deleted=0', t.id)) return
-  const text = by === 'client' ? `${who} asked you a question` : `${who} answered your question`
-  db.run('INSERT INTO emails(user_id,subject,body) VALUES(?,?,?)', t.id, text, `${text}.\n\nOpen it: ${PUBLIC_URL}/questions/${talkId}\n\nYou can turn these emails off on your ${APP_NAME} account page.`)
+  if (t.mailed > t.seen) return
+  tell(db, t.id, 'messages', by === 'client' ? `${who} asked you a question` : `${who} answered your question`, `/questions/${talkId}`)
   db.run(`UPDATE talks SET ${to}_mailed=? WHERE id=?`, t.last, talkId)
 }
 
 let running: Promise<void> | null = null
-/** Sends what is waiting. Without an email company the emails stay in the list on the account page. */
+/** Sends what is waiting, but nothing older than a day, so nobody gets a pile of old news when an email company is connected. Without an email company the emails stay in the list on the account page. */
 export function sendWaiting(db: Db, mailer: Mailer): Promise<void> {
   running ??= (async () => {
-    for (const m of db.all(`SELECT e.*, u.email FROM emails e JOIN users u ON u.id=e.user_id WHERE e.sent=0 AND e.tries<5 AND u.deleted=0 ORDER BY e.id LIMIT 50`)) {
+    for (const m of db.all(`SELECT e.*, u.email FROM emails e JOIN users u ON u.id=e.user_id WHERE e.sent=0 AND e.tries<5 AND e.at>datetime('now','-1 day') AND u.deleted=0 ORDER BY e.id LIMIT 50`)) {
       const ok = await mailer.send({ to: m.email, subject: m.subject, text: m.body }).then(() => true, () => false)
       db.run('UPDATE emails SET sent=?, tries=tries+1 WHERE id=?', Number(ok), m.id)
     }

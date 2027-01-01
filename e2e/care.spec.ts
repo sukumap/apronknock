@@ -57,3 +57,18 @@ test('the client sees who is coming, and the cook checks in and out', async ({ b
   await expect(cook.getByText(/^You checked out, /)).toBeVisible()
   await api(request, 'chris', 'post', `/bookings/${v.id}/cancel`)
 })
+
+test('new alerts are counted at the top, and opening the page reads them', async ({ browser, request }) => {
+  const wei = (await api(request, 'mei', 'get', '/cooks')).find((c: { name: string }) => c.name === 'Wei L.'), t = await api(request, 'mei', 'post', '/talks', { cookId: wei.id, body: 'Do you cook for eight people?' })
+  const p = await as(browser, request, 'wei', PHONE)
+  await p.goto('/visits')
+  await p.getByRole('link', { name: /^Alerts, \d+ new/ }).click()
+  await expect(p.getByText('New: Mei T. asked you a question')).toBeVisible()
+  await expect(p.getByRole('link', { name: 'Alerts', exact: true })).toBeVisible()
+  await p.getByRole('checkbox', { name: 'Messages' }).click()
+  await expect(p.getByRole('checkbox', { name: 'Messages' })).not.toBeChecked()
+  await fits(p); await shot(p, 'alerts')
+  await p.getByRole('checkbox', { name: 'Messages' }).click()
+  await p.getByText('Mei T. asked you a question').first().click()
+  await expect(p).toHaveURL(new RegExp(`/questions/${t.id}`))
+})

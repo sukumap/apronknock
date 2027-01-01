@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { NoticesProvider } from '../lib/notices'
 import { SessionProvider } from '../lib/session'
 import { useTheme } from '../lib/theme'
 
@@ -19,10 +20,10 @@ export default function Layout() {
   if (!show) return null
   return (
     <SafeAreaProvider>
-      <SessionProvider>
+      <SessionProvider><NoticesProvider>
         <StatusBar style="light" />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
-      </SessionProvider>
+      </NoticesProvider></SessionProvider>
     </SafeAreaProvider>
   )
 }

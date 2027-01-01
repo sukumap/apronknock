@@ -216,7 +216,7 @@ export interface CookProfile {
   cuisines: string[]; cuisine: string; menu: MenuDish[]
   dishes: Dish[]; screening: Screening
 }
-export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
+export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; /** The kinds of alert that go to the phone. */ phone: NoticeKind[]; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
 
 export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
@@ -261,6 +261,14 @@ export interface Booking extends BookingSummary {
   /** The cook's open times: for the cook to suggest instead, or for either person to move the visit. */
   alternatives: Slot[]
 }
+
+/** What an alert is about. Each kind can be turned off for the phone. */
+export type NoticeKind = 'visits' | 'messages' | 'reminders'
+export const NOTICE_KINDS: { kind: NoticeKind; label: string }[] = [
+  { kind: 'visits', label: 'Requests and changes to my visits' }, { kind: 'messages', label: 'Messages' }, { kind: 'reminders', label: 'Reminders before a visit' },
+]
+export interface Notice { id: number; kind: NoticeKind; text: string; /** The page in the app it leads to. */ path: string; at: string; seen: boolean; /** It would have shown on the phone too. */ phone: boolean }
+export interface Notices { unread: number; list: Notice[] }
 
 export interface Arrival { code: string; wayAt: string | null; inAt: string | null; outAt: string | null }
 /** One of today's visits on the team's page. */

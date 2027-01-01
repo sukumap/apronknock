@@ -173,8 +173,18 @@ ALTER TABLE bookings ADD COLUMN in_at TEXT;
 ALTER TABLE bookings ADD COLUMN out_at TEXT;
 `
 
+const NOTICES = `
+CREATE TABLE notices(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, text TEXT NOT NULL, path TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, seen INTEGER NOT NULL DEFAULT 0, phone INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX notices_user ON notices(user_id, seen);
+ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '["visits","messages","reminders"]';
+ALTER TABLE bookings ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN warned INTEGER NOT NULL DEFAULT 0;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

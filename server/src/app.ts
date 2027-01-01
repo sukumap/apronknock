@@ -6,8 +6,8 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
-import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import type { AnyRole, Me, Notices, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
 import { act, cancelAll, costs, list, request, today, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
@@ -21,6 +21,7 @@ import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 import { inviteOf, inviterId, inviterName } from './invites.ts'
 import { earnings, teamNumbers } from './numbers.ts'
 import { placeOf } from './places.ts'
+import { remind } from './reminders.ts'
 import { askReset, finishReset } from './reset.ts'
 import { decideReview, teamReviews } from './reviews.ts'
 import { topUp } from './series.ts'
@@ -101,7 +102,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   }
   const idOf = (q: FastifyRequest) => (q.params as { id: number }).id
   const me = (u: Row): Me => {
-    const base = { id: u.id, role: u.role, name: u.name, email: u.email, alerts: !!u.alerts }
+    const base = { id: u.id, role: u.role, name: u.name, email: u.email, alerts: !!u.alerts, phone: JSON.parse(u.phone) }
     if (u.role === 'cook') return { ...base, cook: cookProfile(db, u.id) }
     if (u.role === 'admin') return base
     const c = db.get('SELECT * FROM clients WHERE user_id=?', u.id)!
@@ -164,6 +165,7 @@ export async function buildApp(db: Db, o: Options = {}) {
       db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='', invite=NULL WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
       db.run('DELETE FROM sessions WHERE user_id=?', u.id)
       db.run('DELETE FROM emails WHERE user_id=?', u.id)
+      db.run('DELETE FROM notices WHERE user_id=?', u.id)
       db.run('DELETE FROM waitlist WHERE email=?', u.email)
       db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, zip='', allergens='[]', avoid='' WHERE client_id=?`, u.id)
@@ -188,6 +190,15 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/me/client/forget', async q => { const u = user(q, 'client'); db.run('UPDATE clients SET household=NULL WHERE user_id=?', u.id); return me(u) })
   app.put('/api/me/alerts', body({ on: { type: 'boolean' } }), async q => { db.run('UPDATE users SET alerts=? WHERE id=?', Number((q.body as { on: boolean }).on), user(q, 'client', 'cook').id); return me(userFor(db, tokenOf(q))!) })
+  app.put('/api/me/phone', body({ kinds: list_(oneOf(NOTICE_KINDS.map(k => k.kind)), 3) }), async q => { db.run('UPDATE users SET phone=? WHERE id=?', JSON.stringify((q.body as { kinds: string[] }).kinds), user(q).id); return me(userFor(db, tokenOf(q))!) })
+  app.get('/api/me/notices', async (q): Promise<Notices> => {
+    const u = user(q)
+    return { unread: db.get('SELECT count(*) n FROM notices WHERE user_id=? AND seen=0', u.id)!.n,
+      list: db.all('SELECT * FROM notices WHERE user_id=? ORDER BY id DESC LIMIT 50', u.id).map(n => ({ id: n.id, kind: n.kind, text: n.text, path: n.path, at: `${n.at.replace(' ', 'T')}Z`, seen: !!n.seen, phone: !!n.phone })) }
+  })
+  app.post('/api/me/notices/read', body({ id: { type: 'integer' } }), async q => { db.run('UPDATE notices SET seen=1 WHERE user_id=? AND id<=?', user(q).id, (q.body as { id: number }).id); return { ok: true } })
+  /** Whoever has a page open knows what the alerts about it say. */
+  const opened = (q: FastifyRequest, path: string) => db.run('UPDATE notices SET seen=1 WHERE user_id=? AND path=? AND seen=0', user(q).id, path)
   // Only while no email company is connected. Real emails belong in the person's inbox.
   app.get('/api/me/emails', async q => {
     const u = user(q, 'client', 'cook')
@@ -297,7 +308,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     mail()
     return talk(db, u.id, id)
   })
-  app.get('/api/talks/:id', { schema: { params } }, async q => talk(db, user(q, 'client', 'cook').id, idOf(q)))
+  app.get('/api/talks/:id', { schema: { params } }, async q => { const t = talk(db, user(q, 'client', 'cook').id, idOf(q)); opened(q, `/questions/${t.id}`); return t })
   app.post('/api/talks/:id/message', { schema: { params, ...body({ body: str(2000) }).schema } }, async q => { const u = user(q, 'client', 'cook'); write(db, u.id, idOf(q), (q.body as { body: string }).body); mail(); return talk(db, u.id, idOf(q)) })
   app.post('/api/talks/:id/read', { schema: { params, ...body({ id: { type: 'integer' } }).schema } }, async q => { const u = user(q, 'client', 'cook'); readTalk(db, u.id, idOf(q), (q.body as { id: number }).id); return talk(db, u.id, idOf(q)) })
   app.post('/api/talks/:id/report', { schema: { params, ...body({ body: str(2000) }).schema } }, async q => { const u = user(q, 'client', 'cook'); reportTalk(db, u.id, idOf(q), (q.body as { body: string }).body); return talk(db, u.id, idOf(q)) })
@@ -310,7 +321,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     mail()
     return view(db, u.id, id, payMode)
   })
-  app.get('/api/bookings/:id', { schema: { params } }, async q => view(db, user(q, 'client', 'cook').id, idOf(q), payMode))
+  app.get('/api/bookings/:id', { schema: { params } }, async q => { const b = view(db, user(q, 'client', 'cook').id, idOf(q), payMode); opened(q, `/visits/${b.id}`); return b })
   app.get('/api/bookings/:id/costs', { schema: { params } }, async q => costs(db, user(q, 'cook').id, idOf(q), o.forecast))
   const owner = oneOf(['client', 'cook'])
   app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
@@ -334,7 +345,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/me/payments/methods/:id/remove', { schema: { params } }, async q => { const u = user(q, 'client'); removeMethod(db, u.id, idOf(q)); return paymentsFor(db, u.id, 'client', payMode) })
   // Visits nobody marked as finished end by themselves, and a payment company can be out of reach for a while.
-  const timer = setInterval(() => { topUp(db, payMode); mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
+  const timer = setInterval(() => { topUp(db, payMode); remind(db); mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
   timer.unref()
   app.addHook('onClose', async () => clearInterval(timer))
 
