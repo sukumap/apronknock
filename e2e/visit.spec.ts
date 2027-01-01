@@ -290,6 +290,7 @@ test('a visitor sees prices and cooks, browses by cuisine and sorts', async ({ b
   for (const [link, title] of [['Contact', 'Contact us'], ['Privacy', 'This is a draft'], ['Terms', 'This is a draft']] as const) {
     await p.getByRole('link', { name: link, exact: true }).filter({ visible: true }).click()
     await expect(p.getByText(title, { exact: true }).filter({ visible: true })).toBeVisible()
+    if (link === 'Contact') { await expect(button(p, 'Email hello@apronknock.com')).toBeVisible(); await shot(p, 'contact') }
   }
   await phone.goto('/')
   await expect(phone.getByText('What a visit costs')).toBeVisible()

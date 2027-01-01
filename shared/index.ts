@@ -9,7 +9,7 @@ import type { PayMode, Payment } from './payments.ts'
 /** The name people see. The phone apps also read it from app/app.json. */
 export const APP_NAME = 'ApronKnock'
 /** Where people can write to the team. The contact page says there is no address yet while this is empty. */
-export const CONTACT_EMAIL: string = ''
+export const CONTACT_EMAIL: string = 'hello@apronknock.com'
 
 export type Role = 'client' | 'cook'
 export type AnyRole = Role | 'admin'
