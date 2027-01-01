@@ -1,6 +1,6 @@
 import { MAX_ASKED, REPLACE_HOURS, hoursUntil, localNow, longSlot, slotDate } from '@cook/shared'
 import type { CookAsk, Replacement } from '@cook/shared'
-import { cookPage, openSlots, publicName } from './cooks.ts'
+import { cookPage, isNear, openSlots, publicName } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { tell } from './email.ts'
 import { must } from './errors.ts'
@@ -20,9 +20,9 @@ const isOpen = (b: Row) => b.status === 'cancelled' && b.next_id === null && !!b
 export function askOthers(db: Db, b: Row) {
   if (hoursUntil(b.slot, b.zone) < REPLACE_HOURS) return
   const wanted = dishNames(db, b.id).map(n => n.toLowerCase())
-  const near = db.all(`SELECT c.user_id id FROM cooks c JOIN users u ON u.id=c.user_id WHERE u.deleted=0 AND c.check_status='clear' AND c.suspended=0 AND c.paused=0 AND c.zone=? AND c.user_id<>?`, b.zone, b.cook_id).flatMap(({ id }) => {
-    const k = cookPage(db, id, false, b.zip)
-    if (!k || (k.miles === null ? k.state !== b.state : k.miles > (k.radius || 50)) || !isFree(db, id, b)) return []
+  const near = db.all(`SELECT c.*, c.user_id id FROM cooks c JOIN users u ON u.id=c.user_id WHERE u.deleted=0 AND c.check_status='clear' AND c.suspended=0 AND c.paused=0 AND c.zone=? AND c.user_id<>?`, b.zone, b.cook_id).flatMap(c => {
+    const id = c.id as number, k = isNear(c, b.zip, b.state) && isFree(db, id, b) ? cookPage(db, id, false, b.zip) : null
+    if (!k) return []
     const menu = new Set(k.menu.map(d => d.name.toLowerCase())), can = wanted.filter(n => menu.has(n)).length
     // Somebody who makes none of these dishes is no help, and the cook who is asked says whether the rest is fine.
     return wanted.length && !can ? [] : [{ id, can, stars: k.rating?.stars ?? 0, miles: k.miles ?? 99, rate: k.rateCents }]

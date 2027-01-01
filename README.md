@@ -64,6 +64,8 @@ Most of the rules (visit length, start times, days ahead, who brings which utens
 
 **A copy of my data.** Clients and cooks can download one file with what the app holds about them, on the account page, after giving their password (`server/src/mydata.ts`). When you add a table with personal data, add it there and in `leave.ts`.
 
+**Busy days.** `npm run busy-day` starts its own server with 300 made-up cooks and 1,000 clients in a temporary folder, and pretends that 300 people use it at once. It never touches your data. On January 1, 2027, 50 people who never stopped tapping waited less than 0.1 seconds, and with 300 of them 95 of 100 answers came within about half a second, with a few waits of around five seconds. That was on a cloud computer, so run it again on the real server. `npm run busy-day -- 500 60` tries 500 people for a minute.
+
 ## The team page
 
 - **Money back.** Under Payments, the team can cancel a late fee that wasn't paid, or give back all or part of a visit, late fee or tip. It works in practice mode. The money always comes off the cook's pay (decided on January 1, 2027), off the next pay if the cook was already paid. When a client gets money back isn't decided, so the team looks at each case. **A lawyer has to check the rule before real money moves**, because what may be taken from pay, and how cooks agree to it, depends on the state and on whether cooks count as contractors. The app tells cooks the rule on the pages about cooking with us, in the questions, the terms and their earnings (`REFUND_RULE`). The reasons are in `shared/payments.ts`. A payment company has to fill in `refund` next to `charge` in `server/src/payments.ts`, and getting money back from a cook who was already paid out depends on that company.

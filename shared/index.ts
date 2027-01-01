@@ -128,12 +128,23 @@ export const slotHour = (s: Slot) => Number(s.slice(11, 13))
 /** Whether two visits are too close together for one cook. */
 export const clash = (a: Slot, aHours: number, b: Slot, bHours: number) => slotDate(a) === slotDate(b) && slotHour(a) < slotHour(b) + bHours + GAP_HOURS && slotHour(b) < slotHour(a) + aHours + GAP_HOURS
 
+/** Making one of these takes far longer than using it, and one search for a cook needs hundreds. */
+const clocks = new Map<string, Intl.DateTimeFormat>(), hours = new Map<string, Slot>()
+const clockOf = (zone: string) => {
+  let f = clocks.get(zone)
+  if (!f) clocks.set(zone, f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }))
+  return f
+}
 /** The current local time in a zone, in a form that sorts together with slots. */
 export function localNow(zone: string, at: Date = new Date()): Slot {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
-  }).formatToParts(at).map(x => [x.type, x.value]))
-  return `${p.year}-${p.month}-${p.day}T${p.hour}`
+  // The answer stays the same for a quarter of an hour, also where clocks are not a whole number of hours apart.
+  const key = `${zone} ${Math.floor(at.getTime() / 900_000)}`, known = hours.get(key)
+  if (known) return known
+  const p = Object.fromEntries(clockOf(zone).formatToParts(at).map(x => [x.type, x.value]))
+  if (hours.size > 500) hours.clear()
+  const now = `${p.year}-${p.month}-${p.day}T${p.hour}`
+  hours.set(key, now)
+  return now
 }
 /** Hours from now until a visit starts, below zero once it has started. Both are local times, so a change of the clocks can make it an hour wrong. */
 export function hoursUntil(s: Slot, zone: string, at: Date = new Date()): number {

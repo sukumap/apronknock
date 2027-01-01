@@ -1,6 +1,6 @@
 import { MAX_COOKS, VISIT_HOURS } from '@cook/shared'
 import type { AlsoCook, Slot } from '@cook/shared'
-import { cookPage } from './cooks.ts'
+import { cookPage, cooksNear } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 
 export interface Wish { cookId: number; slots: Slot[]; hours?: number; dishes?: string[] }
@@ -11,12 +11,13 @@ export function alsoCooks(db: Db, clientId: number, r: Wish): AlsoCook[] {
   const first = cookPage(db, r.cookId, false, zip), names = (r.dishes ?? []).map(key => first?.menu.find(d => d.key === key)?.name.toLowerCase())
   if (!first || !r.slots.length || names.some(n => !n)) return []
   const busy = new Set(db.all(`SELECT cook_id FROM bookings WHERE client_id=? AND status IN ('requested','countered')`, clientId).map(b => b.cook_id as number))
-  return db.all(`SELECT c.user_id FROM cooks c JOIN users u ON u.id=c.user_id WHERE u.deleted=0 AND c.check_status='clear' AND c.suspended=0 AND c.paused=0 AND c.user_id<>?`, r.cookId).flatMap(({ user_id }): AlsoCook[] => {
-    const k = busy.has(user_id) ? null : cookPage(db, user_id, false, zip)
-    if (!k || k.zone !== first.zone || (k.miles === null ? k.state !== state : k.miles > (k.radius || 50))) return []
-    const dishes = names.map(n => k.menu.find(d => d.name.toLowerCase() === n)?.key), slots = r.slots.filter(s => k.fits[hours]?.includes(s))
+  return cooksNear(db, zip, state).flatMap(({ c, menu, card, open }): AlsoCook[] => {
+    if (c.user_id === r.cookId || busy.has(c.user_id) || c.zone !== first.zone) return []
+    const dishes = names.map(n => menu.find(d => d.name.toLowerCase() === n)?.key)
+    if (dishes.some(d => !d)) return []
+    const free = open(hours), slots = r.slots.filter(s => free.includes(s)), k = card(menu)
     // Without any dish picked yet, a shared cuisine is what makes another cook a fair choice.
-    if (!slots.length || dishes.some(d => !d) || (!dishes.length && !k.cuisines.some(c => first.cuisines.includes(c)))) return []
+    if (!slots.length || (!dishes.length && !k.cuisines.some(x => first.cuisines.includes(x)))) return []
     return [{ id: k.id, name: k.name, face: k.face, rating: k.rating, miles: k.miles, rateCents: k.rateCents, slots, dishes: dishes as string[] }]
   }).sort((a, b) => (b.rating?.stars ?? 0) - (a.rating?.stars ?? 0) || a.rateCents - b.rateCents).slice(0, 6)
 }

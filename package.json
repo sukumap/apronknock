@@ -18,6 +18,7 @@
     "seed": "npm run seed -w server",
     "restore": "npm run restore -w server --",
     "admin": "npm run admin -w server --",
+    "busy-day": "npm run busy-day -w server --",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w app && tsc -p e2e",
     "test": "npm test -w server && npm test -w app",
     "test:web": "playwright test -c e2e",
