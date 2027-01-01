@@ -93,7 +93,7 @@ It is a word list, so it can miss things, and the screens say that no warning do
 
 Cooks add a photo of each dish on their Profile page. The app makes it smaller first, and the server removes hidden details such as where it was taken. The photos are kept in the database.
 
-The logo is an apron hanging on a front door. The drawings are in `app/assets/logo`, and the app draws it in `app/src/components/Mark.tsx`. The icons are `icon.png`, `icon-foreground.png` (Android and the opening screen) and `favicon.png` in `app/assets`, and `apple-touch-icon.png` in `app/public`.
+The logo is an apron hanging on a front door. The drawings are in `app/assets/logo`. `mark-small.svg` is a simpler one for the browser tab, without the neck loop, because the full logo looks like a padlock at that size. The app draws the logo in `app/src/components/Mark.tsx`. The icons are `icon.png`, `icon-foreground.png` (Android and the opening screen) and `favicon.png` in `app/assets`, and `apple-touch-icon.png` in `app/public`.
 
 The photos for the shared menu are in `app/assets/dishes`. They come from Wikimedia Commons and Flickr (found through Google’s Open Images collection) under licences that allow business use. Some of those licences ask for credit, so keep the Photo credits page (the list is in [`shared/credits.ts`](shared/credits.ts)) for as long as you use the photos.
 
