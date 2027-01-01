@@ -13,6 +13,7 @@ import { Arrival } from './Arrival'
 import { TipForm } from './TipForm'
 import { RegularVisits } from './RegularVisits'
 import { ReviewForm } from './ReviewForm'
+import { Feedback, KitchenNote } from './CookOnly'
 import { avoiding } from './types'
 import type { StepProps } from './types'
 
@@ -32,6 +33,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       <T size="heading">{b.status === 'completed' ? 'This visit is finished' : going ? 'The visit is booked' : 'Check everything once more'}</T>
       {!cook && b.payment?.status === 'failed' ? <Panel><T bold bad>Your payment didn’t go through</T><Row><Button kind="main" label="Pay another way" onPress={() => go.push({ pathname: '/pay/[id]', params: { id: b.id } })} /></Row></Panel> : null}
       {b.status === 'completed' ? <ReviewForm key={b.review ? 'done' : 'new'} {...{ b, act, busy }} /> : null}
+      {b.status === 'completed' && cook ? <Feedback key={b.feedback ? 'sent' : 'open'} {...{ b, act, busy }} /> : null}
       {b.status === 'completed' ? <TipForm {...{ b, act, busy }} /> : null}
       {b.status === 'completed' && !cook ? <Row><Button label={`Book ${b.cookName} again`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: b.cookId, again: b.id } })} /></Row> : null}
       {b.status === 'completed' && !cook && b.payment?.status === 'paid' && Platform.OS === 'web' ? <Row><Button label="Print a receipt" onPress={() => printText('Receipt', receipt(b, me?.name ?? ''))} /></Row> : null}
@@ -47,6 +49,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
         {b.payMode === 'off' ? <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T> : b.payment ? <Fact name="Payment">{PAY[b.payment.status](b.payment.method)}</Fact> : null}
         {b.payment?.back ? <Fact name={cook ? 'Taken off' : 'Given back'}>{dollars(b.payment.back)}</Fact> : null}
       </Panel>
+      {cook && !b.stopped ? <KitchenNote {...{ b, act, busy }} /> : null}
       {going && b.slot ? <Row>
         {cook && b.street ? <Button label="Directions" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(b.street!)}`)} /> : null}
         {Platform.OS === 'web' ? <Button label="Add to my calendar" onPress={() => saveFile(`visit-${b.slot!.slice(0, 10)}.ics`, 'text/calendar', calendarFile(b))} /> : null}

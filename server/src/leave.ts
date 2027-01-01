@@ -2,6 +2,7 @@ import type { PayMode, Role } from '@cook/shared'
 import { cancelAll } from './bookings.ts'
 import { FORMER, publicName } from './cooks.ts'
 import type { Db, Row } from './db.ts'
+import { closeAsks } from './replace.ts'
 
 /** Closes an account. Past visits belong to the other person too, so they stay without anything that identifies the one who left. */
 export function leave(db: Db, u: Row, payMode: PayMode) {
@@ -13,7 +14,10 @@ export function leave(db: Db, u: Row, payMode: PayMode) {
     for (const t of ['sessions', 'emails', 'notices', 'resets']) db.run(`DELETE FROM ${t} WHERE user_id=?`, u.id)
     db.run('DELETE FROM waitlist WHERE email=?', u.email)
     db.run(`DELETE FROM ${client ? 'clients' : 'cooks'} WHERE user_id=?`, u.id)
+    db.run(`UPDATE visit_feedback SET body='' WHERE booking_id IN (SELECT id FROM bookings WHERE ${role}_id=?)`, u.id)
     if (!client) return
+    db.run('DELETE FROM kitchen_notes WHERE client_id=?', u.id)
+    for (const b of db.all('SELECT DISTINCT b.id FROM bookings b JOIN asks a ON a.booking_id=b.id WHERE b.client_id=? AND b.next_id IS NULL', u.id)) closeAsks(db, b.id, 0)
     db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, zip='', allergens='[]', avoid='', has_allergy=0, door='' WHERE client_id=?`, u.id)
     db.run(`UPDATE reviews SET body='', ask='', reply='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
   })

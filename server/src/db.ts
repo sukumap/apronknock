@@ -225,8 +225,23 @@ CREATE TABLE refunds(
 CREATE INDEX refunds_booking ON refunds(booking_id);
 `
 
+/** Cooks who are asked to take over a cancelled visit, and what a cook writes down about a kitchen or tells the team. `next_id` is the visit that came instead, or 0 when the client wanted none. */
+const REPLACE = `
+ALTER TABLE bookings ADD COLUMN next_id INTEGER;
+CREATE TABLE asks(
+  booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, rate_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'asked' CHECK(status IN ('asked','yes','no')), at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(booking_id, cook_id)) STRICT;
+CREATE INDEX asks_cook ON asks(cook_id);
+CREATE TABLE kitchen_notes(
+  cook_id INTEGER NOT NULL REFERENCES cooks(user_id) ON DELETE CASCADE, client_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(cook_id, client_id)) STRICT;
+CREATE TABLE visit_feedback(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, went TEXT NOT NULL CHECK(went IN ('good','trouble','never')), body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES, TEAM]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES, TEAM, REPLACE]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

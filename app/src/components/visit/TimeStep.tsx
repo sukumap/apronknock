@@ -6,6 +6,7 @@ import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T } from '../ui'
 import { Costs } from './Costs'
 import { Move } from './Move'
+import { Replace } from './Replace'
 import { avoiding } from './types'
 import type { StepProps } from './types'
 
@@ -15,7 +16,9 @@ export function TimeStep({ b, act, busy }: StepProps) {
   const together = b.group && !b.group.taken ? <T soft>{cook ? `${b.with} asked ${b.group.cooks} cooks. The first to accept gets the visit.` : `You asked ${b.group.cooks} cooks. The first to accept gets the visit.`}</T> : null
   const costs = cook ? <Costs b={b} /> : null
   if (b.status === 'cancelled' && b.payment?.for === 'late') return <Stack><T size="heading">This visit was cancelled</T>{b.payment.status === 'waived' ? <T>Our team cancelled the late fee of {dollars(b.payment.cents)}. {cook ? 'Write to us if you have questions.' : 'You don’t pay anything.'}</T> : <><T>{cook ? `${b.with} cancelled late, so you get ${dollars(b.payment.cents)}.` : `You cancelled late, so ${dollars(b.payment.cents)} goes to your cook.`}</T><T bold bad={b.payment.status === 'failed'}>{b.payment.status === 'paid' ? 'Paid' : b.payment.status === 'failed' ? (cook ? 'The client has to try the payment again' : 'Your payment didn’t go through') : 'Being charged'}</T>{b.payment.back ? <T bold>{cook ? `${dollars(b.payment.back)} of it comes off your pay again, because the client got money back.` : `${dollars(b.payment.back)} was given back to you.`}</T> : null}</>}{!cook && b.payment.status === 'failed' ? <Row><Button kind="main" label="Pay another way" onPress={() => go.push({ pathname: '/pay/[id]', params: { id: b.id } })} /></Row> : null}</Stack>
-  if (b.slot) return <Stack><T size="heading">{longSlot(b.slot, b.hours)}</T><T>You both agreed this time.</T><Move {...{ b, act, busy }} />{b.status === 'planning' || b.status === 'booked' ? <Length {...{ b, act, busy }} /> : null}{facts}{costs}</Stack>
+  const off = b.status === 'cancelled' || b.status === 'expired'
+  if (b.replacement) return <Replace {...{ b, act, busy }} />
+  if (b.slot && !off) return <Stack><T size="heading">{longSlot(b.slot, b.hours)}</T><T>You both agreed this time.</T><Move {...{ b, act, busy }} />{b.status === 'planning' || b.status === 'booked' ? <Length {...{ b, act, busy }} /> : null}{facts}{costs}</Stack>
   if (b.status === 'countered') return (
     <Stack>
       <T size="heading">{cook ? 'You suggested another time' : `${b.with} suggests another time`}</T>

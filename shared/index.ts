@@ -241,6 +241,20 @@ export interface BookingSummary {
   /** How many cooks got the same request, and whether another one has accepted. */
   group: { cooks: number; taken: boolean } | null
 }
+/** When a cook cancels a booked visit, this many cooks nearby are asked to take it, if there are still this many hours to go. */
+export const MAX_ASKED = 6, REPLACE_HOURS = 3
+/** What came of asking other cooks, for the client. An offer carries the whole new price. `nextId` is the visit with the cook they chose. */
+export interface Replacement {
+  asked: number; waiting: number; open: boolean; nextId: number | null
+  offers: { id: number; name: string; face: string | null; rating: Rating | null; miles: number | null; totalCents: number }[]
+}
+/** A visit another cook cancelled, for a cook who could take it. It doesn't say who the client is or what the allergies are. */
+export interface CookAsk { id: number; slot: Slot; hours: number; place: string; miles: number | null; people: number; dishes: string[]; allergies: boolean; earnCents: number; said: boolean }
+/** How a visit went, from the cook to the team. */
+export const WENT = { good: 'It went well', trouble: 'There was some trouble', never: 'I don’t want to go back' } as const
+export type Went = keyof typeof WENT
+export interface VisitFeedback { went: Went; body: string }
+export interface TeamFeedback extends VisitFeedback { id: number; cook: string; cookEmail: string; client: string; at: string }
 /** Another cook who could take the same visit, with the offered times that suit them. */
 export interface AlsoCook { id: number; name: string; face: string | null; rating: Rating | null; miles: number | null; rateCents: number; slots: Slot[]; dishes: string[] }
 export interface Invite { code: string; joined: number; visited: number }
@@ -265,6 +279,10 @@ export interface Booking extends BookingSummary {
   /** From booking on. Both people have the same number, so each can tell that the other is the right person. */
   arrival: Arrival | null
   review: VisitReview | null
+  /** Only for the client, after a cook cancelled. */
+  replacement: Replacement | null
+  /** Only for the cook: their own notes about this client's kitchen, and what they told the team about this visit. */
+  kitchenNote: string; feedback: VisitFeedback | null
   /** What the client pays in total. */
   totalCents: number
   payMode: PayMode; payment: Payment | null; tip: Tip | null

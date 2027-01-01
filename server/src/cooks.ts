@@ -55,11 +55,11 @@ export function cookProfile(db: Db, id: number): CookProfile {
 }
 
 /** Every open slot in the booking window. One-off changes win over the usual week, and agreed visits are taken. */
-export function openSlots(db: Db, cookId: number, zone: string, hours = VISIT_HOURS, except = 0): Slot[] {
+export function openSlots(db: Db, cookId: number, zone: string, hours = VISIT_HOURS, except = 0, dates = bookableDates(zone)): Slot[] {
   const usual = new Set(db.all('SELECT weekday, hour FROM weekly_hours WHERE cook_id=?', cookId).map(r => `${r.weekday}-${r.hour}`))
   const change = new Map(db.all('SELECT slot, open FROM date_hours WHERE cook_id=?', cookId).map(r => [r.slot, !!r.open]))
   const taken = takenVisits(db, cookId, except)
-  return bookableDates(zone).flatMap(d => START_HOURS.map(h => slotOf(d, h)))
+  return dates.flatMap(d => START_HOURS.map(h => slotOf(d, h)))
     .filter(s => !taken.some(t => clash(s, hours, t.slot, t.hours)) && (change.get(s) ?? usual.has(`${weekday(slotDate(s))}-${slotHour(s)}`)))
 }
 export const takenSlots = (db: Db, cookId: number): Slot[] =>
