@@ -204,6 +204,10 @@ export interface Booking extends BookingSummary {
   alternatives: Slot[]
 }
 
+/** Questions between a client and a cook before any booking. */
+export interface TalkSummary { id: number; cookId: number; with: string; last: string; mine: boolean; unread: number }
+export interface Talk extends TalkSummary { role: Role; open: boolean; messages: Message[] }
+
 /* ---------- whose turn it is ---------- */
 
 export type Step = 'time' | 'dishes' | 'supplies' | 'book'

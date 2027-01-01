@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, as, bookedVisit, button, fits, shot } from './help.ts'
+import { PASSWORD, PHONE, as, bookedVisit, button, fits, shot } from './help.ts'
 
 test('a client asks for regular visits and the cook agrees', async ({ browser, request }) => {
   const v = await bookedVisit(request, 'mei', 'Daniel P.'), client = await as(browser, request, 'mei', PHONE), cook = await as(browser, request, 'daniel')
@@ -23,4 +23,38 @@ test('a client asks for regular visits and the cook agrees', async ({ browser, r
   await button(client, 'End the regular visits').click()
   await button(client, 'Yes, end them').click()
   await expect(button(client, 'Make this a regular visit')).toBeVisible()
+})
+
+test('a client asks a question before booking, and the cook answers', async ({ browser, request }) => {
+  const client = await as(browser, request, 'jordan', PHONE), cook = await as(browser, request, 'wei', PHONE, true)
+  await client.goto('/cooks')
+  await button(client, 'See Wei L.’s menu').click()
+  await button(client, 'Ask Wei L. a question').click()
+  await client.getByLabel('Your question for Wei L.').fill('Do you cook without peanuts?')
+  await shot(client, 'ask')
+  await button(client, 'Send the question').click()
+  await expect(client.getByText('Your question for Wei L.')).toBeVisible()
+  await cook.goto('/visits')
+  await shot(cook, 'ask-list')
+  await cook.getByText('Do you cook without peanuts?').click()
+  await cook.getByLabel('Message to Jordan P.').fill('Yes. I never bring any.')
+  await button(cook, 'Send').click()
+  await expect(client.getByText('Yes. I never bring any.')).toBeVisible({ timeout: 10_000 })
+  await shot(client, 'ask-answer')
+  await fits(client); await fits(cook)
+})
+
+test('someone who forgot their password chooses a new one', async ({ browser, request }) => {
+  const p = await as(browser, request, null, PHONE)
+  await p.goto('/login')
+  await p.getByLabel('Email').fill('priya@example.com')
+  await button(p, 'Forgot your password?').click()
+  await expect(p.getByLabel('Email').filter({ visible: true })).toHaveValue('priya@example.com')
+  await button(p, 'Send me a link').click()
+  await shot(p, 'forgot')
+  await button(p, 'Open the link').click()
+  await p.getByLabel('New password', { exact: true }).fill(PASSWORD)
+  await shot(p, 'reset')
+  await button(p, 'Save and sign in').click()
+  await expect(p.getByText('Find a cook who comes to you')).toBeVisible()
 })

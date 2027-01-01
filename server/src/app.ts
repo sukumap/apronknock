@@ -18,8 +18,10 @@ import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
 import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
+import { askReset, finishReset } from './reset.ts'
 import { topUp } from './series.ts'
 import { cardFor, withCard } from './share.ts'
+import { askCook, readTalk, reportTalk, talk, talks, write } from './talks.ts'
 
 const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
 const int = (min: number, max: number) => ({ type: 'integer', minimum: min, maximum: max })
@@ -48,6 +50,8 @@ export interface Options {
   mailer?: Mailer
   /** The website's address, for the pictures in shared links. Left out, it is the address the visitor used. */
   publicUrl?: string
+  /** Shows the link for a new password on the page instead of only emailing it. Never turn this on where other people can reach the server. */
+  showResetLink?: boolean
   log?: boolean
 }
 
@@ -114,6 +118,16 @@ export async function buildApp(db: Db, o: Options = {}) {
     const ok = await checkPassword(b.password, u?.pass ?? DUMMY_HASH)
     must(u && ok, 'That email and password don’t match.', 401)
     return { token: startSession(db, u.id), me: me(u) }
+  })
+  // The answer is the same whether or not the address has an account. `link` is only for trying the app on your own computer, where no email is sent.
+  app.post('/api/forgot', { ...strict, ...body({ email: str(200) }) }, async q => {
+    const link = askReset(db, (q.body as { email: string }).email)
+    mail()
+    return { ok: true, ...(o.showResetLink && !o.mailer ? { link } : {}) }
+  })
+  app.post('/api/reset', { ...strict, ...body({ token: str(100), password }) }, async q => {
+    const b = q.body as { token: string; password: string }, id = await finishReset(db, b.token, b.password)
+    return { token: startSession(db, id), me: me(db.get('SELECT * FROM users WHERE id=?', id)!) }
   })
   app.post('/api/logout', async q => { endSession(db, tokenOf(q)); return { ok: true } })
   app.get('/api/me', async q => me(user(q)))
@@ -250,6 +264,18 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/waitlist/leave', { ...strict, ...body({ email }) }, async q => { db.run('DELETE FROM waitlist WHERE email=?', (q.body as { email: string }).email.toLowerCase()); return { ok: true } })
 
+  /* ---------- questions before a booking ---------- */
+  app.get('/api/talks', async q => { const u = user(q, 'client', 'cook'); return talks(db, u.id, u.role) })
+  app.post('/api/talks', body({ cookId: { type: 'integer' }, body: str(2000) }), async q => {
+    const u = user(q, 'client'), b = q.body as { cookId: number; body: string }, id = askCook(db, u.id, b.cookId, b.body)
+    mail()
+    return talk(db, u.id, id)
+  })
+  app.get('/api/talks/:id', { schema: { params } }, async q => talk(db, user(q, 'client', 'cook').id, idOf(q)))
+  app.post('/api/talks/:id/message', { schema: { params, ...body({ body: str(2000) }).schema } }, async q => { const u = user(q, 'client', 'cook'); write(db, u.id, idOf(q), (q.body as { body: string }).body); mail(); return talk(db, u.id, idOf(q)) })
+  app.post('/api/talks/:id/read', { schema: { params, ...body({ id: { type: 'integer' } }).schema } }, async q => { const u = user(q, 'client', 'cook'); readTalk(db, u.id, idOf(q), (q.body as { id: number }).id); return talk(db, u.id, idOf(q)) })
+  app.post('/api/talks/:id/report', { schema: { params, ...body({ body: str(2000) }).schema } }, async q => { const u = user(q, 'client', 'cook'); reportTalk(db, u.id, idOf(q), (q.body as { body: string }).body); return talk(db, u.id, idOf(q)) })
+
   /* ---------- visits ---------- */
   app.get('/api/bookings', async q => { const u = user(q, 'client', 'cook'); topUp(db, payMode); return list(db, u.id, u.role) })
   app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' } }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
@@ -308,7 +334,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.get('/api/admin/reports', async q => {
     user(q, 'admin')
-    return db.all('SELECT r.id, r.booking_id bookingId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')
+    return db.all('SELECT r.id, r.booking_id bookingId, r.talk_id talkId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')
       .map(r => ({ ...r, resolved: !!r.resolved }))
   })
   app.post('/api/admin/reports/:id/resolve', { schema: { params } }, async q => { user(q, 'admin'); db.run('UPDATE reports SET resolved=1 WHERE id=?', idOf(q)); return { ok: true } })

@@ -1,5 +1,5 @@
 import { ALLERGENS, MAX_OFFERS, MAX_PICKS, VISIT_HOURS, dollars, longDate, longSlot, shortDate, slotOf } from '@cook/shared'
-import type { Booking, CookPage, Me } from '@cook/shared'
+import type { Booking, CookPage, Me, Talk } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -40,9 +40,10 @@ export function CookView({ k, load, again, preview }: Props) {
         : <Row><Button kind="quiet" label="Back to all cooks" onPress={() => go.dismissTo('/cooks')} /></Row>}
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: 34 }}>
         <Stack style={wide ? { flex: 1.1 } : undefined}>
-          <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}><Face id={k.face} name={k.name} size={84} /><Stack gap={4} style={{ flex: 1 }}><T size="title">{k.name}</T><RatingLine rating={k.rating} /></Stack><Heart cookId={k.id} name={k.name} /></View>
+          <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}><Face id={k.face} name={k.name} size={84} /><Stack gap={4} style={{ flex: 1 }}><T size="title">{k.name}</T><RatingLine rating={k.rating} /></Stack></View>
           <T>{k.bio}</T>
           <T soft>{k.cuisines.join(', ')} cooking, {k.city}, {k.state}.{k.years ? ` ${k.years} year${k.years > 1 ? 's' : ''} of experience.` : ''}{k.travel ? ` Travels to: ${k.travel}.` : ''}</T>
+          {preview ? null : <Ask k={k} />}
           {k.diets.length ? <T>{k.name} says they cook for these diets: {k.diets.join(', ').toLowerCase()}. We don’t check this, so ask about anything that matters to you.</T> : null}
           <Panel>
             {k.checkedOn ? <T>Identity and criminal record check completed {longDate(k.checkedOn).split(', ')[1]!.split(' ')[0]} {k.checkedOn.slice(0, 4)}</T> : null}
@@ -90,5 +91,23 @@ export function CookView({ k, load, again, preview }: Props) {
         </Stack>
       </View>
     </Page>
+  )
+}
+
+/** A question before booking. It opens the messages with this cook, where the two can go on writing. */
+function Ask({ k }: { k: CookPage }) {
+  const { me } = useSession(), go = useRouter(), a = useAction(), [open, setOpen] = useState(false), [text, setText] = useState('')
+  const send = async () => {
+    let t: Talk | undefined
+    if (await a.run(async () => { t = await api<Talk>('POST', '/talks', { cookId: k.id, body: text }) }) && t) { setText(''); setOpen(false); go.push({ pathname: '/questions/[id]', params: { id: t.id } }) }
+  }
+  if (!open) return <Row><Button label={`Ask ${k.name} a question`} onPress={() => setOpen(true)} /><Heart cookId={k.id} name={k.name} /></Row>
+  if (me?.role !== 'client') return <Panel><T>Create an account to write to {k.name}. It is free, and you don’t have to book.</T><Row><Button kind="main" label="Create an account" onPress={() => go.push({ pathname: '/signup', params: { cook: k.id } })} /><Button kind="quiet" label="Sign in" onPress={() => go.push('/login')} /></Row></Panel>
+  return (
+    <Panel>
+      <Field label={`Your question for ${k.name}`} value={text} onChangeText={setText} multiline maxLength={2000} help="You don’t have to book anything. Don’t share your street address or payment details here." />
+      <Problem text={a.error} />
+      <Row><Button kind="main" busy={a.busy} disabled={!text.trim()} label="Send the question" onPress={() => void send()} /><Button label="Close" onPress={() => setOpen(false)} /></Row>
+    </Panel>
   )
 }

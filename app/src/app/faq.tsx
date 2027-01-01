@@ -11,6 +11,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ['Booking a cook', [
     ['How do I choose a time?', `Offer up to ${MAX_OFFERS} of the cook’s open times. The cook picks one or suggests another. A visit is ${VISIT_HOURS} hours.`],
     ['Which dishes can I ask for?', `Every cook has a menu with photos, made from the cuisines they are comfortable with. There are ${CUISINES.length} cuisines in all, and cooks can add dishes of their own. You can also type in a dish that isn’t on the menu. The cook has to agree to each one.`],
+    ['Can I ask a cook something before I book?', 'Yes. Open the cook’s page and choose to ask a question. It is free, and you find the answer under Visits.'],
     ['Can I book the same cook again?', 'Yes. Open a finished visit and choose to book again. It starts with the same dishes and number of people. You can also save a cook as a favorite.'],
     ['Can a cook come every week?', 'Yes. Once a visit is booked, open it and choose to make it regular, every week or every two weeks. When the cook agrees, each visit is booked for you with the same dishes and price. You can change or cancel any single visit, or end the regular visits, at any time.'],
     ['Where can I book?', 'The app is made for the whole United States. We are starting in the suburbs of Detroit, so that is where you will find cooks first.'],

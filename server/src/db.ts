@@ -122,8 +122,28 @@ ALTER TABLE bookings ADD COLUMN series_id INTEGER;
 CREATE INDEX bookings_series ON bookings(series_id);
 `
 
+const TALKS = `
+CREATE TABLE talks(
+  id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  client_read INTEGER NOT NULL DEFAULT 0, cook_read INTEGER NOT NULL DEFAULT 0, client_mailed INTEGER NOT NULL DEFAULT 0, cook_mailed INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(client_id, cook_id)) STRICT;
+CREATE INDEX talks_cook ON talks(cook_id);
+CREATE TABLE talk_messages(
+  id INTEGER PRIMARY KEY, talk_id INTEGER NOT NULL REFERENCES talks(id) ON DELETE CASCADE, by_role TEXT NOT NULL, body TEXT NOT NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE INDEX talk_messages_talk ON talk_messages(talk_id);
+CREATE TABLE reports_new(
+  id INTEGER PRIMARY KEY, booking_id INTEGER REFERENCES bookings(id), talk_id INTEGER REFERENCES talks(id), user_id INTEGER NOT NULL REFERENCES users(id),
+  body TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved INTEGER NOT NULL DEFAULT 0) STRICT;
+INSERT INTO reports_new(id,booking_id,user_id,body,at,resolved) SELECT id,booking_id,user_id,body,at,resolved FROM reports;
+DROP TABLE reports;
+ALTER TABLE reports_new RENAME TO reports;
+CREATE TABLE resets(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL) STRICT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

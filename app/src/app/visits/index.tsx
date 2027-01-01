@@ -1,5 +1,5 @@
 import { OPEN_STATUSES, everyText, longSlot, shortSlot } from '@cook/shared'
-import type { BookingStatus, BookingSummary } from '@cook/shared'
+import type { BookingStatus, BookingSummary, TalkSummary } from '@cook/shared'
 import { Link, useRouter } from 'expo-router'
 import { Pressable, View } from 'react-native'
 import { Page } from '../../components/Page'
@@ -14,6 +14,7 @@ export const STATUS: Record<BookingStatus, string> = {
 export default function Visits() {
   const { me } = useSession(), go = useRouter(), role = me?.role
   const { data, error, load } = useLoad<BookingSummary[]>(role === 'client' || role === 'cook' ? '/bookings' : null, 15_000)
+  const talks = useLoad<TalkSummary[]>(role === 'client' || role === 'cook' ? '/talks' : null, 15_000).data ?? []
   const now = (b: BookingSummary) => OPEN_STATUSES.includes(b.status) || (!!role && b.turn?.who === role)
   const open = data?.filter(now) ?? [], past = data?.filter(b => !now(b)) ?? []
   return (
@@ -23,9 +24,23 @@ export default function Visits() {
       {!data ? <Waiting error={error} retry={load} /> : <>
         {open.length ? <View>{open.map(b => <Line key={b.id} b={b} mine={b.turn?.who === role} />)}</View>
           : <Panel><T>{role === 'cook' ? 'No visits right now. New requests show up here with the times, group size and allergies.' : 'No visits right now.'}</T>{role === 'client' ? <Row><Button kind="main" label="Find a cook" onPress={() => go.push('/cooks')} /></Row> : <Row><Button label="Check your open hours" onPress={() => go.push('/hours')} /></Row>}</Panel>}
+        {talks.length ? <><T size="heading">Questions</T><View>{talks.map(t => <Question key={t.id} t={t} />)}</View></> : null}
         {past.length ? <><T size="heading">Past visits</T><View>{past.map(b => <Line key={b.id} b={b} mine={false} />)}</View></> : null}
       </>}
     </Page>
+  )
+}
+/** A question to or from a cook, before any booking. */
+function Question({ t }: { t: TalkSummary }) {
+  const c = useTheme()
+  return (
+    <Link href={{ pathname: '/questions/[id]', params: { id: t.id } }} asChild>
+      <Pressable role="link" style={{ borderBottomWidth: 1.5, borderColor: c.line, paddingVertical: 13, gap: 3 }}>
+        <T bold style={{ fontSize: 18 }}>{t.with}</T>
+        <T soft numberOfLines={1}>{t.mine ? 'You: ' : ''}{t.last}</T>
+        {t.unread ? <T bold>{t.unread} new message{t.unread > 1 ? 's' : ''}</T> : null}
+      </Pressable>
+    </Link>
   )
 }
 function Line({ b, mine }: { b: BookingSummary; mine: boolean }) {

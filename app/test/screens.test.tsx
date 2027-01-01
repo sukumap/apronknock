@@ -50,7 +50,7 @@ test('a cook adds a photo of a dish', async () => {
   expect(calls[0]).toEqual({ path: '/me/cook/photo', body: { data: 'cGhvdG8=' } })
 })
 
-test.each([['/visits', 'Your visits'], ['/hours', 'Your open hours'], ['/profile', 'Your profile'], ['/approval', 'You are approved'], ['/account', 'Show 1 email'], ['/preview', 'This is your page as clients see it'], ['/cook-with-us', 'Before clients can find you'], ['/contact', 'Contact us'], ['/privacy', 'Who sees it'], ['/terms', 'Being fair'], ['/waitlist', 'No cook near you yet?'], ['/shopping/7', 'Shopping list'], ['/payments', 'Payments for your visits'], ['/how-it-works', 'If you want to cook'], ['/benefits', 'If you love to cook'], ['/faq', 'Who buys the ingredients?']])('%s opens', async (url, title) => {
+test.each([['/visits', 'Your visits'], ['/hours', 'Your open hours'], ['/profile', 'Your profile'], ['/approval', 'You are approved'], ['/account', 'Show 1 email'], ['/preview', 'This is your page as clients see it'], ['/cook-with-us', 'Before clients can find you'], ['/contact', 'Contact us'], ['/privacy', 'Who sees it'], ['/terms', 'Being fair'], ['/waitlist', 'No cook near you yet?'], ['/shopping/7', 'Shopping list'], ['/payments', 'Payments for your visits'], ['/how-it-works', 'If you want to cook'], ['/forgot', 'Forgot your password?'], ['/reset?token=abc', 'Choose a new password'], ['/benefits', 'If you love to cook'], ['/faq', 'Who buys the ingredients?']])('%s opens', async (url, title) => {
   await renderRouter('./src/app', { initialUrl: url })
   await waitFor(() => expect(screen.getByText(title)).toBeOnTheScreen())
   await act(async () => {})

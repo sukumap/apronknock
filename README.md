@@ -70,7 +70,8 @@ These need a decision, an account or a lawyer, so they are not in this version:
 - **Background checks.** Order them in the screening company's own dashboard. The team page records only the outcome.
 - **Consent wording.** The text in `app/src/app/consent.tsx` is a draft. A lawyer has to replace it.
 - **Email alerts.** They work in practice mode: the Account page lists what would have been sent. To send them for real, choose an email company, get a domain for the sending address, pass a `mailer` (see `server/src/email.ts`) to the app in `server/src/main.ts`, and set `PUBLIC_URL` to the address of the website so that the links work. US rules for commercial email also need a postal address if you ever send promotions.
-- **Phone alerts and "forgot password".** Neither exists yet.
+- **Phone alerts.** They don't exist yet.
+- **Forgot password.** The steps work in practice mode: on your own computer the page shows the link that would be emailed. A live server never shows the link, so people can't get a new password there until an email company is connected.
 - **Contact address.** The Contact page shows `CONTACT_EMAIL` from `shared/index.ts`. That address only receives mail. Set up sending from it, or replies will come from the personal address of whoever answers.
 - **The waitlist.** People without a cook nearby can leave their email. The team page lists them by state. Nothing is sent by itself, so write to them when cooks start there.
 - **Privacy policy and terms.** `app/src/app/privacy.tsx` and `terms.tsx` are drafts that say how the app works. A lawyer has to replace them. Both app stores ask for a privacy policy.

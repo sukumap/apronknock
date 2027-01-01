@@ -5,7 +5,7 @@ import type { Db } from './db.ts'
 /** Hands a message to an email company. It must throw when the message wasn't accepted, so it is tried again. */
 export interface Mailer { send(m: { to: string; subject: string; text: string }): Promise<void> }
 
-const PUBLIC_URL = (process.env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, '')
+export const PUBLIC_URL = (process.env.PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 /** What each step tells the other person. Steps that aren't here send nothing. */
 const EVENTS: Record<string, (who: string) => string> = {
   request: w => `${w} sent you a new request`, accept: w => `${w} chose a time for your visit`, counter: w => `${w} suggests another time`,
@@ -27,6 +27,15 @@ export function alertOther(db: Db, bookingId: number, by: Role, action: string, 
   if (!text || !db.get('SELECT 1 FROM users WHERE id=? AND alerts=1 AND deleted=0', b.id)) return
   db.run('INSERT INTO emails(user_id,subject,body) VALUES(?,?,?)', b.id, text(who), `${text(who)}.\n\nOpen the visit: ${PUBLIC_URL}/visits/${bookingId}\n\nYou can turn these emails off on your ${APP_NAME} account page.`)
   db.run(`UPDATE bookings SET ${to}_mailed=? WHERE id=?`, b.last ?? 0, bookingId)
+}
+
+/** One email for the first question or answer, then nothing more until the person has opened it. */
+export function alertTalk(db: Db, talkId: number, by: Role, who: string) {
+  const to = other(by), t = db.get(`SELECT ${to}_id id, ${to}_read seen, ${to}_mailed mailed, (SELECT max(id) FROM talk_messages WHERE talk_id=?1) last FROM talks WHERE id=?1`, talkId)!
+  if (t.mailed > t.seen || !db.get('SELECT 1 FROM users WHERE id=? AND alerts=1 AND deleted=0', t.id)) return
+  const text = by === 'client' ? `${who} asked you a question` : `${who} answered your question`
+  db.run('INSERT INTO emails(user_id,subject,body) VALUES(?,?,?)', t.id, text, `${text}.\n\nOpen it: ${PUBLIC_URL}/questions/${talkId}\n\nYou can turn these emails off on your ${APP_NAME} account page.`)
+  db.run(`UPDATE talks SET ${to}_mailed=? WHERE id=?`, t.last, talkId)
 }
 
 let running: Promise<void> | null = null

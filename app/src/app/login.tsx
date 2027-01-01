@@ -19,6 +19,7 @@ export default function Login() {
       <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" onSubmitEditing={submit} />
       <Problem text={a.error} />
       <Row><Button label="Sign in" kind="main" busy={a.busy} disabled={!email || !password} onPress={submit} /><Button label="Create an account" kind="quiet" onPress={() => go.push('/signup')} /></Row>
+      <Row><Button label="Forgot your password?" kind="quiet" onPress={() => go.push({ pathname: '/forgot', params: email.trim() ? { email: email.trim() } : {} })} /></Row>
     </Page>
   )
 }

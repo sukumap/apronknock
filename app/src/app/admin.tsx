@@ -9,7 +9,7 @@ import { useSession } from '../lib/session'
 
 interface Entry { id: number; name: string; email: string; cook: CookProfile }
 interface Waiter { id: number; email: string; city: string; state: string; at: string }
-interface Report { id: number; bookingId: number; body: string; name: string; role: string; email: string; resolved: boolean }
+interface Report { id: number; bookingId: number | null; talkId: number | null; body: string; name: string; role: string; email: string; resolved: boolean }
 const CHECKS: { value: CheckStatus; label: string }[] = [
   { value: 'none', label: 'Not ordered' }, { value: 'ordered', label: 'Ordered' }, { value: 'clear', label: 'Clear' }, { value: 'review', label: 'Needs review' }, { value: 'notice_sent', label: 'First notice sent' }, { value: 'rejected', label: 'Not approved' },
 ]
@@ -27,7 +27,7 @@ export default function Admin() {
         {cooks.data.map(k => <CookCard key={k.id} k={k} busy={a.busy} save={more => void a.run(async () => { await api('PATCH', `/admin/cooks/${k.id}`, more); await cooks.load() })} />)}
       </> : tab === 'waitlist' ? !list.data ? <Waiting error={list.error} retry={list.load} /> : <Waitlist list={list.data} busy={a.busy} remove={id => void a.run(async () => { await api('POST', `/admin/waitlist/${id}/remove`); await list.load() })} />
         : !reports.data ? <Waiting error={reports.error} retry={reports.load} /> : reports.data.length ? reports.data.map(r => (
-        <Card key={r.id}><T bold>{r.name}, {r.role}, visit {r.bookingId}</T><T soft>{r.email}</T><T>{r.body}</T>{r.resolved ? <T soft>Dealt with</T> : <Row><Button busy={a.busy} label="Mark as dealt with" onPress={() => void a.run(async () => { await api('POST', `/admin/reports/${r.id}/resolve`); await reports.load() })} /></Row>}</Card>
+        <Card key={r.id}><T bold>{r.name}, {r.role}, {r.bookingId ? `visit ${r.bookingId}` : `question ${r.talkId}`}</T><T soft>{r.email}</T><T>{r.body}</T>{r.resolved ? <T soft>Dealt with</T> : <Row><Button busy={a.busy} label="Mark as dealt with" onPress={() => void a.run(async () => { await api('POST', `/admin/reports/${r.id}/resolve`); await reports.load() })} /></Row>}</Card>
       )) : <T>No reports.</T>}
     </Page>
   )
