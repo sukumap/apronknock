@@ -49,6 +49,12 @@ export const MAX_PICKS = 8
 export const MAX_DISHES = 12
 /** "Eat by" is this many days after the visit. */
 export const KEEP_DAYS = 2
+/** The cook can say "on my way" this many hours before the visit, and check in this many hours before. */
+export const WAY_HOURS = 3
+export const CHECK_IN_HOURS = 1
+/** The team sees a visit as late when nobody checked in this many hours after the start, or checked out this many hours after the planned end. */
+export const LATE_HOURS = 0.5
+export const OVERDUE_HOURS = 1
 /** A background check has to be repeated after this long. */
 export const CHECK_VALID_DAYS = 365
 
@@ -125,6 +131,13 @@ export function localNow(zone: string, at: Date = new Date()): Slot {
   }).formatToParts(at).map(x => [x.type, x.value]))
   return `${p.year}-${p.month}-${p.day}T${p.hour}`
 }
+/** Hours from now until a visit starts, below zero once it has started. Both are local times, so a change of the clocks can make it an hour wrong. */
+export function hoursUntil(s: Slot, zone: string, at: Date = new Date()): number {
+  const now = localNow(zone, at), ms = (x: Slot) => Date.UTC(Number(x.slice(0, 4)), Number(x.slice(5, 7)) - 1, Number(x.slice(8, 10)), slotHour(x))
+  // Every US zone is a whole number of hours from UTC, so the minutes are the same everywhere.
+  return (ms(s) - ms(now)) / 3_600_000 - at.getUTCMinutes() / 60
+}
+export const clockTime = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })
 export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + n)
@@ -234,6 +247,10 @@ export interface Booking extends BookingSummary {
   /** Goes up whenever dishes or items change. Agreeing and booking must quote the version on screen. */
   terms: number
   checks: string[]; messages: Message[]
+  /** The cook's picture and the date of their background check, for the person who opens the door. */
+  cookFace: string | null; cookCheckedOn: string | null
+  /** From booking on. Both people have the same number, so each can tell that the other is the right person. */
+  arrival: Arrival | null
   review: VisitReview | null
   /** What the client pays in total. */
   totalCents: number
@@ -244,6 +261,10 @@ export interface Booking extends BookingSummary {
   /** The cook's open times: for the cook to suggest instead, or for either person to move the visit. */
   alternatives: Slot[]
 }
+
+export interface Arrival { code: string; wayAt: string | null; inAt: string | null; outAt: string | null }
+/** One of today's visits on the team's page. */
+export interface TodayVisit { id: number; cook: string; cookEmail: string; client: string; slot: Slot; hours: number; zone: string; place: string; done: boolean; arrival: Arrival; /** What needs a look, or empty. */ worry: '' | 'late' | 'overdue' }
 
 /** Questions between a client and a cook before any booking. */
 export interface TalkSummary { id: number; cookId: number; with: string; last: string; mine: boolean; unread: number }

@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
@@ -784,4 +784,32 @@ test('the team can hide a review for a listed reason, and its stars stop countin
   assert.deepEqual([b.review!.hidden, b.review!.looked, b.review!.reply], ['private', 'open', ''], 'a changed review waits for the team')
   await ok('team', 'POST', `/admin/reviews/${b.id}`, { hidden: '' })
   assert.equal((await rosa()).rating.count, 4)
+})
+
+test('the cook checks in and out on the day, and the team sees who is late', async () => {
+  assert.equal(hoursUntil('2027-01-05T09', 'America/New_York', new Date('2027-01-05T12:30:00Z')), 1.5)
+  let b = await booked()
+  assert.match(b.arrival!.code, /^\d{4}$/)
+  const mine = await ok('rosa', 'GET', `/bookings/${b.id}`)
+  assert.equal(mine.arrival.code, b.arrival!.code, 'both have the same number')
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/onWay`)
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/arrive`)
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone, new Date(Date.now() - 3_600_000)), b.id)
+  await fails(403, 'sam', 'POST', `/bookings/${b.id}/arrive`)
+  await fails(403, 'rosa', 'GET', '/admin/today')
+  const look = async () => (await ok('team', 'GET', '/admin/today')).find((v: any) => v.id === b.id)
+  assert.equal((await look()).worry, 'late')
+  assert.equal((await look()).arrival.code, '', 'the team doesn’t see the number')
+  await act('rosa', b, 'onWay')
+  b = await act('rosa', b, 'arrive')
+  assert.ok(b.arrival!.wayAt && b.arrival!.inAt && !b.arrival!.outAt)
+  assert.equal((await look()).worry, '')
+  b = await act('rosa', b, 'undoArrival')
+  assert.equal(b.arrival!.inAt, null)
+  await act('rosa', b, 'arrive')
+  db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone, new Date(Date.now() - 6 * 3_600_000)), b.id)
+  assert.equal((await look()).worry, 'overdue')
+  for (const c of CHECKLIST.filter(c => c.stage === 'finish')) await act('rosa', b, 'check', { key: c.key, on: true })
+  b = await act('rosa', b, 'complete')
+  assert.ok(b.arrival!.outAt, 'finishing checks out too')
 })

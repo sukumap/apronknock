@@ -5,6 +5,7 @@ import { View } from 'react-native'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
+import { Arrival } from './Arrival'
 import { RegularVisits } from './RegularVisits'
 import { ReviewForm } from './ReviewForm'
 import { avoiding } from './types'
@@ -27,6 +28,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       {!cook && b.payment?.status === 'failed' ? <Panel><T bold bad>Your payment didn’t go through</T><Row><Button kind="main" label="Pay another way" onPress={() => go.push({ pathname: '/pay/[id]', params: { id: b.id } })} /></Row></Panel> : null}
       {b.status === 'completed' ? <ReviewForm key={b.review ? 'done' : 'new'} {...{ b, act, busy }} /> : null}
       {b.status === 'completed' && !cook ? <Row><Button label={`Book ${b.cookName} again`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: b.cookId, again: b.id } })} /></Row> : null}
+      <Arrival {...{ b, act, busy }} />
       <Panel>
         <Fact name="When">{b.slot ? longSlot(b.slot, b.hours) : 'Not agreed yet'}</Fact>
         <Fact name="Where">{b.street ?? (cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>

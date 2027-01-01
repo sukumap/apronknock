@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, api, as, button, fits, shot } from './help.ts'
+import { PHONE, api, as, bookedVisit, button, fits, setHour, shot } from './help.ts'
 
 test('a cook answers a review and asks about it, and the team decides', async ({ browser, request }) => {
   const id = (await api(request, 'chris', 'get', '/bookings')).find((b: { with: string; status: string }) => b.with === 'Arjun S.' && b.status === 'completed').id
@@ -28,4 +28,32 @@ test('a cook answers a review and asks about it, and the team decides', async ({
   await expect(client.getByText('Our team hid this review.', { exact: false })).toBeVisible()
   await api(request, 'chris', 'post', `/bookings/${id}/review`, { stars: 5, body: '' })
   await api(request, 'team', 'post', `/admin/reviews/${id}`, { hidden: '' })
+})
+
+test('the client sees who is coming, and the cook checks in and out', async ({ browser, request }) => {
+  const v = await bookedVisit(request, 'chris', 'Daniel P.', 1), zone = (await api(request, 'chris', 'get', `/bookings/${v.id}`)).zone
+  setHour(v.id, zone)
+  const client = await as(browser, request, 'chris', PHONE), cook = await as(browser, request, 'daniel', PHONE)
+  await client.goto(`/visits/${v.id}`)
+  await expect(client.getByText('Daniel P. is coming to you')).toBeVisible()
+  const code = (await client.getByLabel(/^Door number/).textContent())!
+  await shot(client, 'arrival-client')
+  await cook.goto(`/visits/${v.id}`)
+  await expect(cook.getByText(code, { exact: true })).toBeVisible()
+  await button(cook, 'I’m on my way').click()
+  await expect(cook.getByText(/^You are on the way, /)).toBeVisible()
+  await fits(cook); await shot(cook, 'arrival-cook')
+  await button(cook, 'Check in').click()
+  await expect(client.getByText(/^Arrived, /)).toBeVisible({ timeout: 10_000 })
+  await button(client, 'This isn’t the right person').click()
+  await expect(client.getByText('Don’t let them in, and keep the door closed.')).toBeVisible()
+  await fits(client); await shot(client, 'arrival-danger')
+  const team = await as(browser, request, 'team', PHONE)
+  await team.goto('/admin')
+  await button(team, 'Today').click()
+  await expect(team.getByText('There now')).toBeVisible()
+  await fits(team); await shot(team, 'team-today')
+  await button(cook, 'Check out').click()
+  await expect(cook.getByText(/^You checked out, /)).toBeVisible()
+  await api(request, 'chris', 'post', `/bookings/${v.id}/cancel`)
 })

@@ -1,7 +1,8 @@
+import { randomInt } from 'node:crypto'
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, clash, dishWarning, dollars, everyText, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, CHECK_IN_HOURS, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, LATE_HOURS, MILE_TENTHS, OPEN_STATUSES, OVERDUE_HOURS, VISIT_HOURS, WAY_HOURS, addDays, clash, dishWarning, dollars, everyText, hoursUntil, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
-import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, VisitCosts } from '@cook/shared'
+import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, TodayVisit, VisitCosts } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
@@ -32,7 +33,7 @@ function expire(db: Db, b: Row): Row {
     return { ...b, status: 'expired' }
   }
   if (b.status === 'booked' && slotDate(localNow(b.zone)) > addDays(slotDate(b.slot), 1)) {
-    db.run(`UPDATE bookings SET status='completed' WHERE id=?`, b.id)
+    db.run(`UPDATE bookings SET status='completed', out_at=CASE WHEN in_at IS NULL THEN NULL ELSE coalesce(out_at,?) END WHERE id=?`, nowIso(), b.id)
     paymentDue(db, b.id)
     return { ...b, status: 'completed' }
   }
@@ -73,7 +74,7 @@ const canMove = (b: Row) => (b.status === 'planning' || b.status === 'booked') &
 
 export function view(db: Db, userId: number, id: number, payMode: PayMode): Booking {
   const { b, role } = load(db, userId, id)
-  const n = names(db, b), payment = paymentOf(db, id)
+  const n = names(db, b), payment = paymentOf(db, id), k = db.get('SELECT face, check_date FROM cooks WHERE user_id=?', b.cook_id)
   // The street address is private until there is a booked visit to go to.
   const showAddress = role === 'client' || b.status === 'booked'
   return {
@@ -81,6 +82,7 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
     allergens: JSON.parse(b.allergens), avoid: b.avoid, hasAllergy: !!b.has_allergy, rateCents: b.rate_cents, zone: b.zone,
     street: showAddress ? b.street : null, entryNotes: showAddress ? b.entry_notes : null,
     dishes: dishRows(db, id), items: itemRows(db, id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, terms: b.terms,
+    arrival: arrivalOf(db, b), cookFace: k?.face ?? null, cookCheckedOn: k?.check_date ?? null,
     checks: JSON.parse(b.checks), review: (db.get('SELECT stars, body, reply, hidden, looked FROM reviews WHERE booking_id=?', id) as Booking['review'] | undefined) ?? null,
     // The cook sees whether the visit is paid, not how.
     totalCents: totalOf(b), payMode, payment: payment && { ...payment, method: role === 'client' ? payment.method : '' },
@@ -231,6 +233,16 @@ const WARNED = 'The app showed an allergy warning first.'
 /** Stops someone agreeing to a list that changed after they last saw it. */
 const sameTerms = (b: Row, a: Args) => must(a.terms === b.terms, 'The plan just changed. Check it again first.', 409)
 
+const nowIso = () => new Date().toISOString()
+/** A number that both people know, and nobody else. */
+export const newDoor = () => String(randomInt(1000, 10_000))
+/** Empty for visits booked before there were door numbers, which get one when somebody opens them. */
+function arrivalOf(db: Db, b: Row): Booking['arrival'] {
+  if (b.status !== 'booked' && !(b.status === 'completed' && b.in_at)) return null
+  if (!b.door) db.run('UPDATE bookings SET door=? WHERE id=?', b.door = newDoor(), b.id)
+  return { code: b.door, wayAt: b.way_at, inAt: b.in_at, outAt: b.out_at }
+}
+
 export const ACTIONS: Record<string, Rule> = {
   /* the time */
   accept: { who: 'cook', in: ['requested'], run(db, b, _r, a) {
@@ -276,7 +288,7 @@ export const ACTIONS: Record<string, Rule> = {
     must(m && canMove(b), 'That new time is no longer open.', 409)
     must(m.by !== role, 'The other person has to agree to this one.')
     must(openSlots(db, b.cook_id, b.zone, b.hours, b.id).includes(m.slot), 'That time was taken in the meantime. Say no to it, then suggest another.', 409)
-    db.run('UPDATE bookings SET slot=?, move_slot=NULL, move_by=NULL WHERE id=?', m.slot, b.id)
+    db.run('UPDATE bookings SET slot=?, move_slot=NULL, move_by=NULL, way_at=NULL, in_at=NULL WHERE id=?', m.slot, b.id)
     note(db, b.id, `The visit moved to ${longSlot(m.slot, b.hours)}.`)
   } },
   /** Says no to a new time, or takes back your own suggestion. */
@@ -405,7 +417,7 @@ export const ACTIONS: Record<string, Rule> = {
     const c = db.get('SELECT * FROM clients WHERE user_id=?', b.client_id)!
     must(c.street && c.city && c.state && c.zip, 'Add your street address in your account so the cook can find you.', 422)
     if (payMode !== 'off') savePayment(db, b, a.method, 'saved')
-    db.run(`UPDATE bookings SET status='booked', street=?, entry_notes=?, city=?, state=?, zip=? WHERE id=?`, `${c.street}, ${c.city}, ${c.state} ${c.zip}`, c.entry_notes, c.city, c.state, c.zip, b.id)
+    db.run(`UPDATE bookings SET status='booked', street=?, entry_notes=?, city=?, state=?, zip=?, door=? WHERE id=?`, `${c.street}, ${c.city}, ${c.state} ${c.zip}`, c.entry_notes, c.city, c.state, c.zip, newDoor(), b.id)
     note(db, b.id, `Booked for ${longSlot(b.slot, b.hours)}.`)
   } },
 
@@ -446,11 +458,37 @@ export const ACTIONS: Record<string, Rule> = {
     if (a.on) on.add(c.key); else on.delete(c.key)
     db.run('UPDATE bookings SET checks=? WHERE id=?', JSON.stringify([...on]), b.id)
   } },
+  /* the door */
+  onWay: { who: 'cook', in: ['booked'], run(db, b) {
+    must(hoursUntil(b.slot, b.zone) <= WAY_HOURS, `You can do this from ${WAY_HOURS} hours before the visit.`, 409)
+    must(!b.way_at && !b.in_at, 'You already did this.', 409)
+    db.run('UPDATE bookings SET way_at=? WHERE id=?', nowIso(), b.id)
+    note(db, b.id, `${names(db, b).cook} is on the way`)
+  } },
+  arrive: { who: 'cook', in: ['booked'], run(db, b) {
+    must(hoursUntil(b.slot, b.zone) <= CHECK_IN_HOURS, `You can check in from ${CHECK_IN_HOURS} hour before the visit.`, 409)
+    must(!b.in_at, 'You already checked in.', 409)
+    db.run('UPDATE bookings SET in_at=? WHERE id=?', nowIso(), b.id)
+    note(db, b.id, `${names(db, b).cook} arrived`)
+  } },
+  leave: { who: 'cook', in: ['booked', 'completed'], run(db, b) {
+    must(b.in_at, 'Check in first.', 409)
+    must(!b.out_at, 'You already checked out.', 409)
+    db.run('UPDATE bookings SET out_at=? WHERE id=?', nowIso(), b.id)
+    note(db, b.id, `${names(db, b).cook} left`)
+  } },
+  /** Takes back the last of the three steps, for a tap by mistake. */
+  undoArrival: { who: 'cook', in: ['booked'], run(db, b) {
+    const last = b.out_at ? 'out_at' : b.in_at ? 'in_at' : b.way_at ? 'way_at' : null
+    must(last, 'There is nothing to take back.', 409)
+    db.run(`UPDATE bookings SET ${last}=NULL WHERE id=?`, b.id)
+    note(db, b.id, `${names(db, b).cook} took that back: ${last === 'out_at' ? 'still there' : last === 'in_at' ? 'not there yet' : 'not on the way yet'}`)
+  } },
   complete: { who: 'cook', in: ['booked'], run(db, b) {
     must(localNow(b.zone) >= b.slot, 'You can finish the visit once it has started.', 409)
     const done = JSON.parse(b.checks) as string[]
     must(CHECKLIST.filter(c => c.stage === 'finish').every(c => done.includes(c.key)), 'Tick everything under “Before you leave” first.', 409)
-    db.run(`UPDATE bookings SET status='completed' WHERE id=?`, b.id)
+    db.run(`UPDATE bookings SET status='completed', out_at=CASE WHEN in_at IS NULL THEN NULL ELSE coalesce(out_at,?) END WHERE id=?`, nowIso(), b.id)
     paymentDue(db, b.id)
     note(db, b.id, 'The visit is finished. Enjoy the food!')
   } },
@@ -493,6 +531,17 @@ export function act(db: Db, userId: number, id: number, action: string, args: Ar
     alertOther(db, id, role, action, names(db, b)[role])
   })
   if (action === 'agreeRegular') topUp(db, payMode)
+}
+
+/** Today's booked visits, each in its own time zone, and older ones that nobody finished. Those that need a look come first. */
+export function today(db: Db): TodayVisit[] {
+  const rank = { overdue: 0, late: 1, '': 2 }
+  return db.all(`SELECT b.*, k.name cook, k.email, u.name who FROM bookings b JOIN users k ON k.id=b.cook_id JOIN users u ON u.id=b.client_id WHERE b.status IN ('booked','completed') AND b.slot IS NOT NULL AND b.slot<? ORDER BY b.slot DESC LIMIT 300`, addDays(slotDate(localNow('America/New_York')), 1) + 'T')
+    .filter(b => slotDate(b.slot) === slotDate(localNow(b.zone)) || (b.status === 'booked' && hoursUntil(b.slot, b.zone) < 0)).map((b): TodayVisit => {
+      const since = -hoursUntil(b.slot, b.zone), done = b.status === 'completed' || !!b.out_at
+      return { id: b.id, cook: b.cook, cookEmail: b.email, client: publicName(b.who), slot: b.slot, hours: b.hours, zone: b.zone, place: `${b.city}, ${b.state}`, done, arrival: { code: '', wayAt: b.way_at, inAt: b.in_at, outAt: b.out_at },
+        worry: done ? '' : since > b.hours + OVERDUE_HOURS ? 'overdue' : !b.in_at && since > LATE_HOURS ? 'late' : '' }
+    }).sort((a, b) => rank[a.worry] - rank[b.worry] || a.slot.localeCompare(b.slot))
 }
 
 /** Ends everything still open when someone closes their account. */

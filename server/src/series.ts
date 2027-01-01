@@ -36,7 +36,7 @@ function copyVisit(db: Db, s: Row, from: Row, slot: Slot, payMode: PayMode) {
   const ready = whole && (payMode === 'off' || !!method)
   if (ready) {
     if (method) savePayment(db, b, method.id, 'saved')
-    db.run(`UPDATE bookings SET status='booked' WHERE id=?`, id)
+    db.run(`UPDATE bookings SET status='booked' WHERE id=?`, id) // The door number is made when somebody first opens the visit.
   }
   say(db, id, ready ? `Regular visit, booked for ${longSlot(slot, b.hours)}.` : `Regular visit for ${longSlot(slot, b.hours)}. The client still has to book it.`)
   db.run('UPDATE bookings SET client_read=(SELECT max(id) FROM messages), cook_read=(SELECT max(id) FROM messages) WHERE id=?', id)

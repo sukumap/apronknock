@@ -166,8 +166,15 @@ ALTER TABLE reviews ADD COLUMN looked TEXT NOT NULL DEFAULT '';
 ALTER TABLE reviews ADD COLUMN reply TEXT NOT NULL DEFAULT '';
 `
 
+const ARRIVAL = `
+ALTER TABLE bookings ADD COLUMN door TEXT NOT NULL DEFAULT '';
+ALTER TABLE bookings ADD COLUMN way_at TEXT;
+ALTER TABLE bookings ADD COLUMN in_at TEXT;
+ALTER TABLE bookings ADD COLUMN out_at TEXT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

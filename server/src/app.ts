@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
-import { act, cancelAll, costs, list, request, view } from './bookings.ts'
+import { act, cancelAll, costs, list, request, today, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
 import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
@@ -343,6 +343,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     user(q, 'admin')
     return db.all(`SELECT id, name, email FROM users WHERE role='cook' AND deleted=0 ORDER BY id DESC`).map(u => ({ ...u, cook: cookProfile(db, u.id) }))
   })
+  app.get('/api/admin/today', async q => { user(q, 'admin'); return today(db) })
   app.get('/api/admin/reviews', async q => { user(q, 'admin'); return teamReviews(db) })
   app.post('/api/admin/reviews/:id', { schema: { params, ...body({ hidden: oneOf(['', ...HIDE_KEYS]) }).schema } }, async q => {
     user(q, 'admin')
