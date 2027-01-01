@@ -66,7 +66,7 @@ The cook sees an estimate with each request: the drive, tolls or parking, self-e
 
 - **Every January, update the IRS mileage rate there.** It is 76.5 cents a mile for 2027. Each cook can use their own number.
 - Distances go from the middle of one ZIP code to the middle of the other, in a straight line, plus 30% for the roads. The driving time is a guess from that.
-- The weather comes from the US National Weather Service, for about a week ahead. It is free and needs no key. Set `WEATHER=off` to leave it out. This part was tested with made-up forecasts only, so look at a request for tomorrow once and check that the weather shows.
+- The weather comes from the US National Weather Service, for about a week ahead. It is free and needs no key. Set `WEATHER=off` to leave it out. On 2027-01-01 it was compared with the real forecast once, and it matched.
 - The extra driving time in bad weather is a guess, at the top of `trouble` in `server/src/weather.ts`.
 
 ZIP code places are in `server/src/zips.txt`, from the US Census Bureau’s 2022 list (public data), taken from the npm package `us-zips` (MIT licence, © 2021 Blake Knight). ZIP codes that only have PO boxes are missing.

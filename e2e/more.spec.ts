@@ -79,6 +79,7 @@ test('a client finds cooks near a ZIP code, and the cook sees what the visit wou
   await button(cook, 'Use these numbers').click()
   await expect(cook.getByText('−$6')).toBeVisible()
   await fits(cook); await shot(cook, 'costs-phone')
+  await api(request, 'sam', 'post', `/bookings/${b.id}/cancel`)
 })
 
 test('pages for a cuisine and a town have words before the app starts, and the app takes over', async ({ browser, request }) => {
