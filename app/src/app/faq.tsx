@@ -22,7 +22,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ['Food and ingredients', [
     ['Who buys the ingredients?', 'You do. The app makes a shopping list from the dishes that you can print or send, and you have everything ready before the cook arrives. If you both agree, the cook can bring some items instead.'],
     ['What does the cook bring?', 'A small kit: knives, a peeler, a food thermometer and labels. You provide pots, pans, cutting boards and containers. If anyone at home has a food allergy, the cook uses your knives and tools for everything that touches food.'],
-    ['What if someone has an allergy?', 'Say so when you send your request. The cook sees it before choosing a time, and both of you check the food labels against it. We can’t promise a kitchen free of allergens, so talk to the cook first if the allergy is severe.'],
+    ['What if someone has an allergy?', 'Say so when you send your request. The cook sees it before choosing a time, and both of you check the food labels against it. The app also warns you both when a dish may contain something you avoid, but it only knows common words and can miss things. No warning doesn’t mean a dish is safe. We can’t promise a kitchen free of allergens, so talk to the cook first if the allergy is severe.'],
     ['Can I find a cook for my diet?', 'Yes. Choose a diet on Find a cook. Cooks tell us which diets they cook for and we don’t check it, so talk to the cook about what matters to you. Halal and kosher here don’t mean a certified kitchen.'],
     ['How long does the food keep?', `Eat it within ${KEEP_DAYS} days. Each container has a label with the date. Keep your fridge at 40°F or below and reheat food to 165°F.`],
   ]],

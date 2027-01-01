@@ -5,6 +5,8 @@ import type { MenuDish } from './menu.ts'
 export { IDEAS, ideaOn } from './ideas.ts'
 export type { Idea } from './ideas.ts'
 export { reheating } from './labels.ts'
+export { AVOID_NOTE, dishWarning, mayContain, planWarnings, shortWarning } from './avoid.ts'
+export type { Avoiding } from './avoid.ts'
 export * from './costs.ts'
 export * from './payments.ts'
 import type { PayMode, Payment } from './payments.ts'
@@ -203,7 +205,7 @@ export interface Me { id: number; role: AnyRole; name: string; email: string; al
 
 export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
-export interface BookingDish { id: number; /** Its key on the cook's menu, or null when someone typed it in. */ key: string | null; name: string; photo: string | null; servings: number; by: Role; agreed: boolean }
+export interface BookingDish { id: number; /** Its key on the cook's menu, or null when someone typed it in. */ key: string | null; name: string; photo: string | null; /** From the recipe and the list for this visit. Empty for a dish someone typed in. */ ingredients: string[]; servings: number; by: Role; agreed: boolean }
 export type ItemState = '' | 'have' | 'swapped' | 'missing'
 export interface Item { id: number; kind: 'ingredient' | 'utensil'; name: string; qty: string; owner: Role; locked: boolean; state: ItemState }
 export interface Message { id: number; by: Role | null; body: string; at: string }

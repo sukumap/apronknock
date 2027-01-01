@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
-const root = resolve(import.meta.dirname, '..'), port = 3210
+const root = resolve(import.meta.dirname, '..'), port = Number(process.env.E2E_PORT ?? 3210)
 const data = resolve(tmpdir(), `apronknock-e2e-${process.pid}.db`)
 process.env.E2E_DB ??= data
 /** Runs against the built website, so run `npm run build:web` first. */

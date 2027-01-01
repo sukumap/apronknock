@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { CHECKLIST, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
@@ -127,6 +127,47 @@ test('with an allergy, tools that touch food stay with the client', async () => 
   b = await act('rosa', b, 'addItem', { kind: 'utensil', name: 'Grater' })
   assert.ok(b.items.find(i => i.name === 'Grater')!.locked)
   assert.equal((await planned()).items.find(i => i.name.startsWith('Knives'))!.owner, 'cook')
+})
+
+test('foods are matched with what someone avoids, and look-alike words are not', () => {
+  const on = (foods: string[], allergens: string[], avoid = '') => mayContain(foods, { allergens, avoid }).map(f => f.what)
+  assert.deepEqual(on(['Tofu', 'Soy sauce'], ['Soy']), ['soy'])
+  assert.deepEqual(on(['Soy sauce'], ['Wheat']), ['wheat'])
+  assert.deepEqual(on(['Gruyère'], ['Milk']), ['milk'])
+  assert.deepEqual(on(['Green curry paste'], ['Shellfish']), ['shellfish'])
+  assert.deepEqual(on(['Coconut milk', 'Peanut butter', 'Butter beans', 'Butternut squash', 'Eggplants', 'Palm nut cream'], ['Milk', 'Eggs']), [])
+  assert.deepEqual(on(['Peanuts', 'Palm nut cream', 'Nutmeg'], ['Tree nuts']), [])
+  assert.deepEqual(on(['Shellfish'], ['Fish']), [])
+  assert.deepEqual(on(['Cassava flour', 'Rice noodles', 'Scallions'], ['Wheat', 'Shellfish']), [])
+  assert.deepEqual(on(['Kiwis', 'Limes'], [], 'kiwi'), ['kiwi'])
+  assert.deepEqual(on(['Canned tomatoes', 'Green onions'], [], 'No raw tomato, please. Green peas'), ['tomato'])
+  assert.deepEqual(on(['Cheddar', 'Bacon', 'Red wine'], [], 'Dairy, and we eat halal'), ['milk', 'pork', 'alcohol'])
+  assert.deepEqual(on(['Tofu'], []), [])
+  // Every dish on the shared menu whose list names an allergen outright has to be caught.
+  const words: Record<string, RegExp> = { Milk: /(?<!coconut )\bmilk|cheese|(?<!peanut )\bbutter(?! beans)|(?<!nut )cream/i, Eggs: /\beggs?\b/i, Fish: /\bfish|salmon|\bcod\b/i, Shellfish: /shrimp|clam/i, 'Tree nuts': /mole paste/i, Peanuts: /peanut/i, Wheat: /(?<!cassava |plantain )flour|wheat|pasta|bread/i, Soy: /soy|tofu|miso/i, Sesame: /sesame|tahini/i }
+  for (const a of ALLERGENS) for (const d of MENU) if (d.ingredients.some(i => words[a]!.test(i))) assert.ok(mayContain(d.ingredients, { allergens: [a], avoid: '' }).length, `${d.name} and ${a}`)
+  assert.equal(dishWarning({ name: 'Mapo tofu', ingredients: ['Tofu', 'Green onions'] }, { allergens: ['Soy'], avoid: '' }), 'Mapo tofu may contain soy. Look at: tofu.')
+  assert.match(dishWarning({ name: 'Grandma’s stew', ingredients: [] }, { allergens: [], avoid: 'kiwi' }), /can’t check it/)
+})
+test('a dish the client may have to avoid needs a second yes from each person', async () => {
+  const k = (await ok('sam', 'GET', '/cooks')).find((c: any) => c.name === 'Rosa M.'), page = await ok(null, 'GET', `/cooks/${k.id}`), open = page.open
+  const soy = { ...ask, noAllergies: false, allergens: ['Milk'], cookId: k.id, slots: [open[0]], dishes: ['Chicken enchiladas', 'Vegetable tacos'].map(n => page.menu.find((d: any) => d.name === n).key) }
+  assert.match(await fails(409, 'sam', 'POST', '/bookings', soy), /Chicken enchiladas may contain milk. Look at: cheddar/)
+  let b: Booking = await ok('sam', 'POST', '/bookings', { ...soy, sure: true })
+  b = await act('rosa', b, 'accept', { slot: b.offered[0] })
+  const [risky, fine] = [b.dishes.find(d => d.name === 'Chicken enchiladas')!, b.dishes.find(d => d.name === 'Vegetable tacos')!]
+  assert.ok(risky.ingredients.includes('Cheddar'))
+  await act('rosa', b, 'agreeDish', { id: fine.id, terms: b.terms })
+  await fails(409, 'rosa', 'POST', `/bookings/${b.id}/agreeDish`, { id: risky.id, terms: b.terms })
+  b = await act('rosa', b, 'agreeDish', { id: risky.id, terms: b.terms, sure: true })
+  assert.ok(!b.messages.some(m => /milk/i.test(m.body)), 'messages outlive an account, so they don’t name the allergy')
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/addDish`, { name: 'Milk pudding' })
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/addItem`, { kind: 'ingredient', name: 'Sour cream' })
+  // Taking the cheese off the list doesn't make the warning go away.
+  b = await act('sam', b, 'dropItem', { id: b.items.find(i => i.name === 'Cheddar')!.id })
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/agreeList`, { terms: b.terms })
+  b = await act('sam', b, 'agreeList', { terms: b.terms, sure: true })
+  assert.equal(b.agreed.client, true)
 })
 
 test('the allergy question has to be answered', async () => {

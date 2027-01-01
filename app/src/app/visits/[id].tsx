@@ -9,6 +9,7 @@ import { ListStep } from '../../components/visit/ListStep'
 import { TimeStep } from '../../components/visit/TimeStep'
 import { VisitStep } from '../../components/visit/VisitStep'
 import type { StepProps } from '../../components/visit/types'
+import { AvoidPanel } from '../../components/Avoid'
 import { Page } from '../../components/Page'
 import { Button, Choices, Field, Panel, Problem, Row, Stack, T, Waiting } from '../../components/ui'
 import { api } from '../../lib/api'
@@ -40,6 +41,7 @@ export default function Visit() {
     <Stack gap={18} style={wide ? { flex: 1.35 } : undefined}>
       {planned ? <Choices small label="Steps" options={STEPS} value={step} onChange={setChosen} /> : null}
       <Problem text={a.error} />
+      {(step === 'time' || step === 'book') && (planned || OPEN_STATUSES.includes(b.status)) ? <AvoidPanel b={b} /> : null}
       {step === 'time' ? <TimeStep {...p} /> : step === 'dishes' ? <DishStep {...p} /> : step === 'supplies' ? <ListStep {...p} /> : <VisitStep {...p} open={setChosen} />}
       <Endings {...p} />
     </Stack>

@@ -51,7 +51,7 @@ test('a client and a cook go from first request to a booked visit', async ({ bro
 
   await cook.getByRole('link', { name: 'Visits' }).click()
   await cook.getByText('Your turn: choose one of the times').click()
-  await expect(cook.getByText('Peanuts')).toBeVisible()
+  await expect(cook.getByText('Sam T. avoids: Peanuts.')).toBeVisible()
   await expect(cook.getByText('Jerk chicken', { exact: true })).toBeVisible()
   await shot(cook, 'cook-request')
   await button(cook, /^Choose .*day/).first().click()
@@ -236,6 +236,8 @@ test('a client books again, and a cook sets up their page and takes a break', as
   await client.getByRole('checkbox', { name: /^Remember the number/ }).click()
   await shot(client, 'again')
   await button(client, 'Send 1 time to Elena R.').click()
+  await expect(client.getByText(/^Lasagna may contain milk/).last()).toBeVisible()
+  await button(client, 'Send it anyway').click()
   await expect(client.getByText(/^Waiting for Elena R./)).toBeVisible()
   await client.getByRole('link', { name: 'Find a cook' }).click()
   await button(client, 'Only my favorites').click()

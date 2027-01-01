@@ -1,7 +1,7 @@
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, clash, dollars, everyText, localNow, longSlot, other, roadMiles, shortSlot, slotDate, turnOf, visitCosts,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, clash, dishWarning, dollars, everyText, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
-import type { Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, VisitCosts } from '@cook/shared'
+import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, VisitCosts } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
@@ -39,9 +39,13 @@ function expire(db: Db, b: Row): Row {
   return b
 }
 
-const dishRows = (db: Db, id: number): BookingDish[] =>
-  db.all('SELECT b.*, d.photo FROM booking_dishes b LEFT JOIN dishes d ON d.id=b.dish_id WHERE b.booking_id=? ORDER BY b.id', id)
-    .map(d => ({ id: d.id, key: d.menu ?? (d.dish_id === null ? null : `own-${d.dish_id}`), name: d.name, photo: d.menu ? `menu-${d.menu}` : d.photo, servings: d.servings, by: d.by_role, agreed: !!d.agreed }))
+/** A dish keeps every ingredient of its recipe here, also one that was taken off the list, so a warning can't disappear that way. */
+function dishRows(db: Db, id: number): BookingDish[] {
+  const items = db.all(`SELECT name, from_dishes FROM items WHERE booking_id=? AND kind='ingredient' ORDER BY id`, id).map(i => ({ name: i.name as string, from: JSON.parse(i.from_dishes) as number[] }))
+  return db.all('SELECT b.*, d.photo, d.ingredients FROM booking_dishes b LEFT JOIN dishes d ON d.id=b.dish_id WHERE b.booking_id=? ORDER BY b.id', id)
+    .map(d => ({ id: d.id, key: d.menu ?? (d.dish_id === null ? null : `own-${d.dish_id}`), name: d.name, photo: d.menu ? `menu-${d.menu}` : d.photo, servings: d.servings, by: d.by_role, agreed: !!d.agreed,
+      ingredients: [...new Set<string>([...(d.ingredients ? JSON.parse(d.ingredients) : MENU.find(m => m.key === d.menu)?.ingredients ?? []), ...items.filter(i => i.from.includes(d.id)).map(i => i.name)])] }))
+}
 const itemRows = (db: Db, id: number): Item[] =>
   db.all('SELECT * FROM items WHERE booking_id=? ORDER BY kind, id', id)
     .map(i => ({ id: i.id, kind: i.kind, name: i.name, qty: i.qty, owner: i.owner, locked: !!i.locked, state: i.state }))
@@ -104,7 +108,7 @@ export const list = (db: Db, userId: number, role: Role): BookingSummary[] =>
     // New requests first, then the next visit. Past visits start with the latest.
     .sort((a, b) => { const x = OPEN_STATUSES.includes(a.status), y = OPEN_STATUSES.includes(b.status); return Number(y) - Number(x) || (x ? 1 : -1) * (a.slot ?? '').localeCompare(b.slot ?? '') || b.id - a.id })
 
-export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; hours?: number; dishes?: string[]; remember?: boolean; /** Other cooks who get the same request. */ also?: number[] }
+export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; hours?: number; dishes?: string[]; remember?: boolean; sure?: boolean; /** Other cooks who get the same request. */ also?: number[] }
 export function request(db: Db, clientId: number, r: NewRequest): number {
   const others = [...new Set(r.also ?? [])], can = others.length ? alsoCooks(db, clientId, r) : []
   must(others.length < MAX_COOKS, `Ask up to ${MAX_COOKS} cooks.`)
@@ -112,12 +116,13 @@ export function request(db: Db, clientId: number, r: NewRequest): number {
   return db.tx(() => {
     const id = ask(db, clientId, r)
     if (!more.length) return id
-    const all = [id, ...more.map(k => ask(db, clientId, { ...r, cookId: k.id, slots: k.slots, dishes: k.dishes, remember: false }))]
+    const all = [id, ...more.map(k => ask(db, clientId, { ...r, cookId: k.id, slots: k.slots, dishes: k.dishes, remember: false }, true))]
     for (const x of all) { db.run('UPDATE bookings SET group_id=? WHERE id=?', id, x); note(db, x, `Sent to ${all.length} cooks. The first to accept gets the visit.`); db.run('UPDATE bookings SET client_read=(SELECT max(id) FROM messages) WHERE id=?', x) }
     return id
   })
 }
-function ask(db: Db, clientId: number, r: NewRequest): number {
+/** `extra` is a copy for another cook. Their own recipe may bring a warning the client hasn't seen, which then shows on that visit. */
+function ask(db: Db, clientId: number, r: NewRequest, extra = false): number {
   const place = db.get('SELECT * FROM clients WHERE user_id=?', clientId)!, cook = cookPage(db, r.cookId, false, place.zip)
   must(cook && !cook.paused, 'This cook isn’t taking bookings right now.', 404)
   const slots = [...new Set(r.slots)].sort()
@@ -129,6 +134,8 @@ function ask(db: Db, clientId: number, r: NewRequest): number {
   const wanted = [...new Set(r.dishes ?? [])].map(key => cook.menu.find(d => d.key === key))
   must(wanted.every(d => d !== undefined), 'One of those dishes is no longer on the menu. Choose again.', 409)
   must(wanted.length <= MAX_PICKS, `Pick up to ${MAX_PICKS} dishes.`)
+  const risky = wanted.map(d => dishWarning(d, { allergens, avoid: r.avoid })).filter(Boolean)
+  if (!extra) seen(risky, r.sure)
   must(!cook.radius || cook.miles === null || cook.miles <= cook.radius, `${cook.name} travels up to ${cook.radius} miles, and you are about ${cook.miles} miles away.`, 409)
   must(place.city && place.state, 'Add your town and state first.')
   must(!db.get(`SELECT 1 FROM bookings WHERE client_id=? AND cook_id=? AND status IN ('requested','countered')`, clientId, r.cookId),
@@ -141,7 +148,7 @@ function ask(db: Db, clientId: number, r: NewRequest): number {
     if (wanted.length) {
       const b = db.get('SELECT * FROM bookings WHERE id=?', id)!
       for (const d of wanted) putDish(db, b, 'client', d)
-      note(db, id, `Dishes asked for: ${wanted.map(d => d.name).join(', ')}.`)
+      note(db, id, `Dishes asked for: ${wanted.map(d => d.name).join(', ')}.${risky.length && r.sure ? ` ${WARNED}` : ''}`)
     }
     if (r.message.trim()) say(db, id, 'client', r.message.trim())
     db.run('UPDATE bookings SET client_read=(SELECT max(id) FROM messages) WHERE id=?', id)
@@ -198,6 +205,8 @@ function settle(db: Db, b: Row, slot: Slot) {
 type Args = {
   slot?: Slot; body?: string; dish?: string; stars?: number; method?: number; name?: string; servings?: number; id?: number; ids?: number[]; owner?: Role
   hours?: number; every?: number; kind?: 'ingredient' | 'utensil'; qty?: string; state?: ItemState; key?: string; on?: boolean; terms?: number
+  /** The person saw the allergy warning and goes on. */
+  sure?: boolean
 }
 interface Rule { who?: Role; in: BookingStatus[]; run(db: Db, b: Row, role: Role, a: Args, userId: number, payMode: PayMode): void }
 
@@ -213,6 +222,12 @@ const itemIn = (db: Db, b: Row, id: number) => {
   must(i, 'That item was already removed.', 409)
   return i
 }
+/** What this visit's client avoids. */
+const avoids = (b: Row): Avoiding => ({ allergens: JSON.parse(b.allergens), avoid: b.avoid })
+/** A dish that may contain something the client avoids is allowed, but only after the person has seen the warning. */
+const seen = (warnings: string[], sure?: boolean) => must(sure || !warnings.some(Boolean), `${warnings.filter(Boolean).join(' ')} Confirm that you have seen this.`, 409)
+/** Left in the messages without saying what it was about, because messages outlive a closed account. */
+const WARNED = 'The app showed an allergy warning first.'
 /** Stops someone agreeing to a list that changed after they last saw it. */
 const sameTerms = (b: Row, a: Args) => must(a.terms === b.terms, 'The plan just changed. Check it again first.', 409)
 
@@ -306,16 +321,20 @@ export const ACTIONS: Record<string, Rule> = {
     const rows = dishRows(db, b.id)
     must(rows.length < MAX_DISHES, 'That is the most dishes one visit can have.')
     must(!rows.some(d => d.name.toLowerCase() === name.toLowerCase()), `${name} is already on the list.`, 409)
+    const risk = dishWarning({ name, ingredients: usual?.ingredients ?? [] }, avoids(b))
+    seen([risk], a.sure)
     putDish(db, b, role, usual ?? { name }, a.servings)
     changed(db, b)
-    note(db, b.id, `${names(db, b)[role]} suggested ${name}`)
+    note(db, b.id, `${names(db, b)[role]} suggested ${name}${risk ? `. ${WARNED}` : ''}`)
   } },
   agreeDish: { in: PLAN, run(db, b, role, a) {
     sameTerms(b, a)
     const d = dishIn(db, b, need(a.id, 'dish'))
     must(d.by_role !== role, 'The other person has to agree to this one.')
+    const risk = dishWarning(dishRows(db, b.id).find(x => x.id === d.id)!, avoids(b))
+    seen([risk], a.sure)
     db.run('UPDATE booking_dishes SET agreed=1 WHERE id=?', d.id)
-    note(db, b.id, `Agreed: ${d.name}, ${d.servings} servings.`)
+    note(db, b.id, `Agreed: ${d.name}, ${d.servings} servings.${risk ? ` ${WARNED}` : ''}`)
   } },
   servings: { in: PLAN, run(db, b, role, a) {
     const d = dishIn(db, b, need(a.id, 'dish')), n = need(a.servings, 'servings')
@@ -360,6 +379,7 @@ export const ACTIONS: Record<string, Rule> = {
     must(name, 'Name the item first.')
     must(!db.get('SELECT 1 FROM items WHERE booking_id=? AND name=?', b.id, name), `${name} is already on the list.`, 409)
     must(db.get('SELECT count(*) n FROM items WHERE booking_id=?', b.id)!.n < 150, 'The list is full.')
+    if (a.kind === 'ingredient') { const risk = shortWarning([name], avoids(b)); seen([risk && `${name}: ${risk.toLowerCase()}.`], a.sure) }
     // Nobody can tell what a hand-typed tool is used for, so with an allergy it comes from the client's kitchen.
     addItem(db, b, need(a.kind, 'kind'), name, 'client', null, a.kind === 'utensil')
     if (a.qty) db.run('UPDATE items SET qty=? WHERE booking_id=? AND name=?', a.qty.trim(), b.id, name)
@@ -373,8 +393,10 @@ export const ACTIONS: Record<string, Rule> = {
     sameTerms(b, a)
     const dishes = dishRows(db, b.id)
     must(dishes.length && dishes.every(d => d.agreed), 'Agree the dishes first.', 409)
+    const risk = planWarnings({ ...avoids(b), dishes, items: itemRows(db, b.id) })
+    seen(risk, a.sure)
     db.run(`UPDATE bookings SET ${role}_ok=1 WHERE id=?`, b.id)
-    if (!b[`${role}_ok`]) note(db, b.id, `${names(db, b)[role]} agreed to the list of who brings what`)
+    if (!b[`${role}_ok`]) note(db, b.id, `${names(db, b)[role]} agreed to the list of who brings what${risk.length ? `. ${WARNED}` : ''}`)
   } },
   book: { who: 'client', in: ['planning'], run(db, b, _r, a, _u, payMode) {
     sameTerms(b, a)

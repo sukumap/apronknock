@@ -71,6 +71,12 @@ The cook sees an estimate with each request: the drive, tolls or parking, self-e
 
 ZIP code places are in `server/src/zips.txt`, from the US Census Bureau’s 2022 list (public data), taken from the npm package `us-zips` (MIT licence, © 2021 Blake Knight). ZIP codes that only have PO boxes are missing.
 
+## Allergy warnings
+
+`shared/avoid.ts` compares the names of dishes and ingredients with what the client avoids: the nine major US allergens, and the client's own words. Both people see a warning and have to say yes a second time before they ask for, suggest or agree to such a dish, and before they agree to the list. Visits that were agreed earlier show the warning too.
+
+It is a word list, so it can miss things, and the screens say that no warning doesn't mean a dish is safe. Add words to it when a cook or a client finds a gap. Before real people rely on it, ask someone who knows food allergies to go through the list.
+
 ## Food photos
 
 Cooks add a photo of each dish on their Profile page. The app makes it smaller first, and the server removes hidden details such as where it was taken. The photos are kept in the database.

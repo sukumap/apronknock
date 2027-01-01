@@ -3,6 +3,7 @@ import type { Booking, Payments } from '@cook/shared'
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { PayMethods, PracticeNote } from '../../components/PayMethods'
+import { AvoidPanel } from '../../components/Avoid'
 import { Page } from '../../components/Page'
 import { Button, Fact, Panel, Problem, Row, T, Waiting } from '../../components/ui'
 import { api } from '../../lib/api'
@@ -33,6 +34,7 @@ export default function Pay() {
         {fee ? <Fact name="Service fee">{dollars(fee)}</Fact> : null}
         <Fact name="Total">{dollars(b.totalCents)}</Fact>
       </Panel>
+      {booking ? <AvoidPanel b={b} /> : null}
       <PayMethods data={{ ...p, methods: usable }} put={mine.put} value={method?.id ?? null} onChange={setPicked} />
       <T>{failed ? 'You pay now, because the visit is finished.' : 'You pay nothing today. We charge this after the visit is finished. If you cancel before then, you pay nothing.'}</T>
       {b.items.some(i => i.kind === 'ingredient' && i.owner === 'cook') ? <T soft>Groceries the cook buys aren’t included. Agree with {b.with} how you will pay the receipt.</T> : null}

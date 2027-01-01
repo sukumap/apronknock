@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { PASSWORD, PHONE, api, as, bookedVisit, button, fits, shot } from './help.ts'
 
@@ -129,6 +130,49 @@ test('labels for the fridge, the cook’s earnings and the team’s numbers', as
   await team.goto('/admin')
   await expect(team.getByText('Repeat customers')).toBeVisible()
   await fits(team); await shot(team, 'numbers-phone')
+})
+
+test('both people are warned about a dish the client may have to avoid', async ({ browser, request }) => {
+  const cook = (await api(request, 'sam', 'get', '/cooks')).find((c: { name: string }) => c.name === 'Wei L.')
+  const p = await as(browser, request, 'sam', PHONE)
+  await p.goto(`/cooks/${cook.id}`)
+  await button(p, 'Soy').click()
+  await p.getByRole('checkbox', { name: 'Pick Mapo tofu. May contain soy' }).click()
+  await expect(p.getByText('Mapo tofu may contain soy. Look at: tofu and chili bean paste.')).toBeVisible()
+  await p.getByText('Open', { exact: true }).last().click()
+  await button(p, 'Send 1 time to Wei L.').click()
+  await expect(p.getByText('You avoid: Soy.')).toBeVisible()
+  await shot(p, 'avoid-request')
+  await button(p, 'Go back').click()
+  await button(p, 'Send 1 time to Wei L.').click()
+  await button(p, 'Send it anyway').click()
+  await expect(p).toHaveURL(/visits\/\d+/)
+  const id = p.url().split('/').pop()!, k = await as(browser, request, 'wei', PHONE)
+  await k.goto(`/visits/${id}`)
+  await expect(k.getByText('Allergy warning')).toBeVisible()
+  await button(k, /^Choose .*day/).first().click()
+  await button(k, 'Agree to Mapo tofu').click()
+  await expect(k.getByText('Sam T. avoids: Soy.').last()).toBeVisible()
+  await shot(k, 'avoid-agree')
+  const axe = await new AxeBuilder({ page: k }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  expect(axe.violations.map(v => `${v.id}: ${v.nodes[0]!.html.slice(0, 200)}`)).toEqual([])
+  await button(k, 'Agree anyway').click()
+  await expect(k.getByText('Who brings what', { exact: true }).last()).toBeVisible()
+  await fits(k)
+  await shot(k, 'avoid-list')
+  await p.goto(`/shopping/${id}`)
+  await expect(p.getByText('Tofu (may contain soy)')).toBeVisible()
+  // A visit that is already booked shows the warning to both.
+  let b = await api(request, 'sam', 'get', `/bookings/${id}`)
+  for (const who of ['wei', 'sam']) b = await api(request, who, 'post', `/bookings/${id}/agreeList`, { terms: b.terms, sure: true })
+  const pay = await api(request, 'sam', 'get', '/me/payments'), method = pay.methods[0] ?? (await api(request, 'sam', 'post', '/me/payments/methods', { kind: 'card' })).methods[0]
+  await api(request, 'sam', 'post', `/bookings/${id}/book`, { terms: b.terms, method: method.id })
+  for (const x of [p, k]) {
+    await x.goto(`/visits/${id}`)
+    await expect(x.getByText('The visit is booked', { exact: true })).toBeVisible()
+    await expect(x.getByText('Mapo tofu may contain soy. Look at: tofu and chili bean paste.')).toBeVisible()
+  }
+  await api(request, 'sam', 'post', `/bookings/${id}/cancel`)
 })
 
 test('a client in a hurry asks two cooks, and invites a friend', async ({ browser, request }) => {
