@@ -160,12 +160,12 @@ export async function buildApp(db: Db, o: Options = {}) {
     db.tx(() => {
       cancelAll(db, u.id, u.role)
       // Past visits belong to the other person too, so the row stays without anything that identifies its owner.
-      db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='' WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
+      db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='', invite=NULL WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
       db.run('DELETE FROM sessions WHERE user_id=?', u.id)
       db.run('DELETE FROM emails WHERE user_id=?', u.id)
       db.run('DELETE FROM waitlist WHERE email=?', u.email)
       db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
-      if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, allergens='[]', avoid='' WHERE client_id=?`, u.id)
+      if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, zip='', allergens='[]', avoid='' WHERE client_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE reviews SET body='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
     })
     return { ok: true }

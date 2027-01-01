@@ -150,4 +150,6 @@ test('a client in a hurry asks two cooks, and invites a friend', async ({ browse
   await shot(p, 'invite-phone')
   await friend.goto(link)
   await expect(friend.getByText('Mei T. invited you')).toBeVisible()
+  // Other tests use the same cooks, so nothing stays open.
+  for (const b of await api(request, 'mei', 'get', '/bookings')) if (b.status === 'requested') await api(request, 'mei', 'post', `/bookings/${b.id}/cancel`)
 })
