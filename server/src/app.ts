@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
 import { act, cancelAll, costs, list, request, view } from './bookings.ts'
@@ -22,6 +22,7 @@ import { inviteOf, inviterId, inviterName } from './invites.ts'
 import { earnings, teamNumbers } from './numbers.ts'
 import { placeOf } from './places.ts'
 import { askReset, finishReset } from './reset.ts'
+import { decideReview, teamReviews } from './reviews.ts'
 import { topUp } from './series.ts'
 import { robots, seenAt, sitemap, withText } from './share.ts'
 import type { Forecast } from './weather.ts'
@@ -166,7 +167,7 @@ export async function buildApp(db: Db, o: Options = {}) {
       db.run('DELETE FROM waitlist WHERE email=?', u.email)
       db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
       if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, zip='', allergens='[]', avoid='' WHERE client_id=?`, u.id)
-      if (u.role === 'client') db.run(`UPDATE reviews SET body='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
+      if (u.role === 'client') db.run(`UPDATE reviews SET body='', ask='', reply='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
     })
     return { ok: true }
   })
@@ -341,6 +342,13 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.get('/api/admin/cooks', async q => {
     user(q, 'admin')
     return db.all(`SELECT id, name, email FROM users WHERE role='cook' AND deleted=0 ORDER BY id DESC`).map(u => ({ ...u, cook: cookProfile(db, u.id) }))
+  })
+  app.get('/api/admin/reviews', async q => { user(q, 'admin'); return teamReviews(db) })
+  app.post('/api/admin/reviews/:id', { schema: { params, ...body({ hidden: oneOf(['', ...HIDE_KEYS]) }).schema } }, async q => {
+    user(q, 'admin')
+    decideReview(db, idOf(q), (q.body as { hidden: string }).hidden)
+    mail()
+    return teamReviews(db)
   })
   app.patch('/api/admin/cooks/:id', { schema: { params, ...body({ certVerified: { type: 'boolean' }, interviewPassed: { type: 'boolean' }, suspended: { type: 'boolean' },
     check: oneOf(['none', 'ordered', 'clear', 'review', 'notice_sent', 'rejected']) }, []).schema } }, async q => {

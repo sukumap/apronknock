@@ -12,7 +12,8 @@ const EVENTS: Record<string, (who: string) => string> = {
   acceptCounter: w => `${w} accepted the time you suggested`, refuseCounter: w => `${w} can’t make the time you suggested`, decline: w => `${w} can’t take your visit`,
   cancel: w => `${w} cancelled your visit`, book: w => `${w} booked the visit`, complete: w => `Your visit with ${w} is finished`,
   taken: () => 'Another cook took a visit you were asked for',
-  move: w => `${w} wants to move your visit`, acceptMove: w => `${w} agreed to the new time`, refuseMove: w => `Your visit with ${w} stays at the same time`, review: w => `${w} left you a review`,
+  move: w => `${w} wants to move your visit`, acceptMove: w => `${w} agreed to the new time`, refuseMove: w => `Your visit with ${w} stays at the same time`, review: w => `${w} left you a review`, replyReview: w => `${w} answered your review`,
+  reviewHidden: () => 'Our team hid your review. Open the visit to see why', reviewShown: () => 'Your review can be read by everyone again', reviewKept: () => 'Our team looked at a review you asked about, and it stays',
   regular: w => `${w} asks for regular visits`, agreeRegular: w => `${w} agreed to your regular visits`, stopRegular: w => `${w} said no to regular visits, or ended them`,
   regularBooked: when => `Your regular visit on ${when} is booked`, regularWaiting: when => `Your regular visit on ${when} is ready to book`, regularSkipped: when => `There is no regular visit on ${when}`,
 }

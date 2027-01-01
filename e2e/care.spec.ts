@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test'
+import { PHONE, api, as, button, fits, shot } from './help.ts'
+
+test('a cook answers a review and asks about it, and the team decides', async ({ browser, request }) => {
+  const id = (await api(request, 'chris', 'get', '/bookings')).find((b: { with: string; status: string }) => b.with === 'Arjun S.' && b.status === 'completed').id
+  await api(request, 'chris', 'post', `/bookings/${id}/review`, { stars: 1, body: 'Call them at 555 0100.' })
+  const cook = await as(browser, request, 'arjun', PHONE)
+  await cook.goto(`/visits/${id}`)
+  await button(cook, 'Answer in public').click()
+  await cook.getByLabel('Your answer').fill('Thanks for trying my food.')
+  await button(cook, 'Post my answer').click()
+  await expect(cook.getByText('Your answer: Thanks for trying my food.')).toBeVisible()
+  await button(cook, 'Ask our team to look at it').click()
+  await cook.getByLabel('What is wrong with this review?').fill('It has my phone number.')
+  await button(cook, 'Ask the team').click()
+  await expect(cook.getByText('You asked our team to look at it.', { exact: false })).toBeVisible()
+  const team = await as(browser, request, 'team', PHONE)
+  await team.goto('/admin')
+  await button(team, 'Reviews (1)').click()
+  await expect(team.getByText('It has my phone number.')).toBeVisible()
+  await button(team, 'Hide the review by Chris N. for Arjun Sethi').click()
+  await button(team, 'Shares someone’s private information').click()
+  await fits(team); await shot(team, 'team-reviews')
+  await button(team, 'Hide the review').click()
+  await expect(team.getByText('Hidden because: shares someone’s private information.')).toBeVisible()
+  const client = await as(browser, request, 'chris', PHONE)
+  await client.goto(`/visits/${id}`)
+  await expect(client.getByText('Our team hid this review.', { exact: false })).toBeVisible()
+  await api(request, 'chris', 'post', `/bookings/${id}/review`, { stars: 5, body: '' })
+  await api(request, 'team', 'post', `/admin/reviews/${id}`, { hidden: '' })
+})

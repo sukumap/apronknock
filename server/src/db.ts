@@ -159,8 +159,15 @@ ALTER TABLE users ADD COLUMN invited_by INTEGER REFERENCES users(id) ON DELETE S
 CREATE UNIQUE INDEX users_invite ON users(invite);
 `
 
+const MODERATION = `
+ALTER TABLE reviews ADD COLUMN hidden TEXT NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN ask TEXT NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN looked TEXT NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN reply TEXT NOT NULL DEFAULT '';
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

@@ -34,7 +34,7 @@ export function teamNumbers(db: Db): TeamNumbers {
     requests: s('requested', 'countered'), planning: s('planning'), booked: s('booked'), finished: s('completed'), lost: { declined: s('declined'), cancelled: s('cancelled'), expired: s('expired') },
     moneyCents: n(`SELECT sum(rate_cents*hours) n FROM bookings WHERE status='completed'`),
     customers: visits.length, repeat: visits.filter(v => v.n > 1).length, regular: n(`SELECT count(*) n FROM series WHERE status='on'`),
-    rating: db.get('SELECT avg(stars) n FROM reviews')!.n, reviews: n('SELECT count(*) n FROM reviews'),
+    rating: db.get("SELECT avg(stars) n FROM reviews WHERE hidden=''")!.n, reviews: n("SELECT count(*) n FROM reviews WHERE hidden=''"),
     clients: n(`SELECT count(*) n FROM users WHERE role='client' AND deleted=0`), cooksListed: cooks.filter(Boolean).length, cooksWaiting: cooks.filter(x => !x).length,
     invited: n('SELECT count(*) n FROM users WHERE invited_by IS NOT NULL AND deleted=0'),
     waitlist: n('SELECT count(*) n FROM waitlist'), waitlistStates: db.all('SELECT state, count(*) n FROM waitlist GROUP BY state ORDER BY n DESC, state LIMIT 5').map(r => ({ state: r.state, people: r.n })),

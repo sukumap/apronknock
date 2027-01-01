@@ -81,7 +81,7 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
     allergens: JSON.parse(b.allergens), avoid: b.avoid, hasAllergy: !!b.has_allergy, rateCents: b.rate_cents, zone: b.zone,
     street: showAddress ? b.street : null, entryNotes: showAddress ? b.entry_notes : null,
     dishes: dishRows(db, id), items: itemRows(db, id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, terms: b.terms,
-    checks: JSON.parse(b.checks), review: (db.get('SELECT stars, body FROM reviews WHERE booking_id=?', id) as Booking['review'] | undefined) ?? null,
+    checks: JSON.parse(b.checks), review: (db.get('SELECT stars, body, reply, hidden, looked FROM reviews WHERE booking_id=?', id) as Booking['review'] | undefined) ?? null,
     // The cook sees whether the visit is paid, not how.
     totalCents: totalOf(b), payMode, payment: payment && { ...payment, method: role === 'client' ? payment.method : '' },
     messages: db.all('SELECT * FROM messages WHERE booking_id=? ORDER BY id', id).map(m => ({ id: m.id, by: m.by_role, body: m.body, at: `${m.at.replace(' ', 'T')}Z` })),
@@ -462,8 +462,21 @@ export const ACTIONS: Record<string, Rule> = {
   /** One review for each finished visit. Sending it again replaces the first one. */
   review: { who: 'client', in: ['completed'], run(db, b, _r, a) {
     const stars = need(a.stars, 'stars'), first = !db.get('SELECT 1 FROM reviews WHERE booking_id=?', b.id)
-    db.run('INSERT INTO reviews(booking_id,cook_id,stars,body) VALUES(?1,?2,?3,?4) ON CONFLICT DO UPDATE SET stars=?3, body=?4', b.id, b.cook_id, stars, (a.body ?? '').trim())
+    db.run(`INSERT INTO reviews(booking_id,cook_id,stars,body) VALUES(?1,?2,?3,?4)
+      ON CONFLICT DO UPDATE SET stars=?3, body=?4, reply='', looked=CASE WHEN hidden<>'' THEN 'open' ELSE '' END, ask=CASE WHEN hidden<>'' THEN ask ELSE '' END`, b.id, b.cook_id, stars, (a.body ?? '').trim())
     if (first) note(db, b.id, `${names(db, b).client} left a review`)
+  } },
+  /** The cook's public answer to a review. An empty one takes it back. */
+  replyReview: { who: 'cook', in: ['completed'], run(db, b, _r, a) {
+    must(db.get("SELECT 1 FROM reviews WHERE booking_id=? AND hidden=''", b.id), 'There is no review to answer.', 409)
+    db.run('UPDATE reviews SET reply=? WHERE booking_id=?', (a.body ?? '').trim(), b.id)
+  } },
+  /** The cook asks the team to look at a review. It stays public until the team decides. */
+  askReview: { who: 'cook', in: ['completed'], run(db, b, _r, a) {
+    const body = need(a.body, 'reason').trim(), r = db.get('SELECT looked FROM reviews WHERE booking_id=?', b.id)
+    must(body, 'Say what is wrong with it first.')
+    must(r && !r.looked, 'The team already knows about this review.', 409)
+    db.run("UPDATE reviews SET ask=?, looked='open' WHERE booking_id=?", body, b.id)
   } },
 }
 

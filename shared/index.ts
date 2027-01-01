@@ -4,6 +4,8 @@ export type { MenuDish } from './menu.ts'
 import type { MenuDish } from './menu.ts'
 export { IDEAS, ideaOn } from './ideas.ts'
 export type { Idea } from './ideas.ts'
+export * from './reviews.ts'
+import type { VisitReview } from './reviews.ts'
 export { reheating } from './labels.ts'
 export { AVOID_NOTE, dishWarning, mayContain, planWarnings, shortWarning } from './avoid.ts'
 export type { Avoiding } from './avoid.ts'
@@ -175,7 +177,7 @@ export interface CookCard {
 }
 /** Null until the first review. Only clients whose visit is finished can review a cook. */
 export interface Rating { stars: number; count: number }
-export interface Review { stars: number; body: string; by: string; at: string }
+export interface Review { stars: number; body: string; by: string; at: string; /** The cook's public answer. */ reply: string }
 export interface CookPage extends CookCard { /** Taking a break. Nobody can send a new request. */ paused: boolean; zone: string; dates: string[]; open: Slot[]; /** The open times that leave room for a visit of each length. */ fits: Record<number, Slot[]>; menu: MenuDish[]; reviews: Review[] }
 
 export type CheckStatus = 'none' | 'ordered' | 'clear' | 'review' | 'notice_sent' | 'rejected'
@@ -232,7 +234,7 @@ export interface Booking extends BookingSummary {
   /** Goes up whenever dishes or items change. Agreeing and booking must quote the version on screen. */
   terms: number
   checks: string[]; messages: Message[]
-  review: { stars: number; body: string } | null
+  review: VisitReview | null
   /** What the client pays in total. */
   totalCents: number
   payMode: PayMode; payment: Payment | null

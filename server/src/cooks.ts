@@ -24,12 +24,12 @@ export function menuOf(db: Db, cookId: number): MenuDish[] {
 }
 
 const ratingOf = (db: Db, cookId: number): Rating | null => {
-  const r = db.get('SELECT avg(stars) stars, count(*) n FROM reviews WHERE cook_id=?', cookId)!
+  const r = db.get("SELECT avg(stars) stars, count(*) n FROM reviews WHERE hidden='' AND cook_id=?", cookId)!
   return r.n ? { stars: Math.round(r.stars * 10) / 10, count: r.n } : null
 }
 const reviewsOf = (db: Db, cookId: number): Review[] =>
-  db.all('SELECT r.*, u.name FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=b.client_id WHERE r.cook_id=? ORDER BY r.at DESC, r.booking_id DESC LIMIT 30', cookId)
-    .map(r => ({ stars: r.stars, body: r.body, by: publicName(r.name), at: r.at.slice(0, 10) }))
+  db.all(`SELECT r.*, u.name FROM reviews r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=b.client_id WHERE r.cook_id=? AND r.hidden='' ORDER BY r.at DESC, r.booking_id DESC LIMIT 30`, cookId)
+    .map(r => ({ stars: r.stars, body: r.body, by: publicName(r.name), at: r.at.slice(0, 10), reply: r.reply }))
 
 export function screeningOf(c: Row, dishCount: number): Screening {
   const today = slotDate(localNow(c.zone))

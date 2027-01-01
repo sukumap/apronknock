@@ -61,7 +61,7 @@ export function CookView({ k, load, again, preview }: Props) {
           <Menu dishes={k.menu} verb="Pick" own={`${k.name}’s own dishes`} picked={dishes.map(d => d.key)} disabled={() => dishes.length >= MAX_PICKS} warn={d => shortWarning([...d.ingredients, d.name], who)} onPress={d => setWanted(l => (l.includes(d.key) ? l.filter(x => x !== d.key) : [...l, d.key]))} />
           {k.reviews.length ? <Stack>
             <T size="heading">Reviews</T>
-            {k.reviews.slice(0, allReviews ? undefined : 3).map((r, i) => <Stack key={i} gap={3}><View style={{ flexDirection: 'row', gap: 9, alignItems: 'center' }}><Stars n={r.stars} size={16} /><T bold>{r.by}</T><T soft size="small">{shortDate(r.at).split(', ')[1]}, {r.at.slice(0, 4)}</T></View>{r.body ? <T>{r.body}</T> : null}</Stack>)}
+            {k.reviews.slice(0, allReviews ? undefined : 3).map((r, i) => <Stack key={i} gap={3}><View style={{ flexDirection: 'row', gap: 9, alignItems: 'center' }}><Stars n={r.stars} size={16} /><T bold>{r.by}</T><T soft size="small">{shortDate(r.at).split(', ')[1]}, {r.at.slice(0, 4)}</T></View>{r.body ? <T>{r.body}</T> : null}{r.reply ? <T soft style={{ paddingLeft: 14 }}>{k.name} answered: {r.reply}</T> : null}</Stack>)}
             {k.reviews.length > 3 && !allReviews ? <Row><Button kind="quiet" label={`Show all ${k.reviews.length} reviews`} onPress={() => setAllReviews(true)} /></Row> : null}
           </Stack> : null}
         </Stack>

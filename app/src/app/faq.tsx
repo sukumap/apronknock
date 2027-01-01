@@ -29,6 +29,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ['Safety and trust', [
     ['How are cooks checked?', 'Every cook shows a current food safety certificate, does an interview and a trial cook, and completes an identity and criminal record check. The check is repeated every year. The cook’s page says when it was done.'],
     ['Who can leave a review?', 'Only a client whose visit with that cook is finished. Each visit gets one review.'],
+    ['Do you remove bad reviews?', 'No. A cook can answer a review in public. Our team hides one only when it is abusive, clearly false, shares private information or isn’t about the visit, and then tells the person who wrote it why.'],
     ['Who sees my address?', 'Only the cook you booked, and only from booking until the visit is over. Before that they see your town.'],
     ['What if something goes wrong?', 'Open the visit and choose “Report a problem”. Only our team reads it. If someone is in danger, call 911 first.'],
     ['Are cooks insured and licensed?', 'We are still settling the insurance and licence rules for each state. We will put the answer here before we open.'],
