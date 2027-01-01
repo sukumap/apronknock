@@ -48,8 +48,10 @@ export interface Payments { mode: PayMode; methods: PayMethod[]; payments: Payme
 
 /**
  * Why the team gives money back or cancels a late fee. Only the team sees the reason.
- * There is no rule yet about when a client gets money back, so the team decides each time.
+ * DECIDED on January 1, 2027: money that goes back to a client comes off the cook's pay. A lawyer has to check that before real money moves.
+ * When a client gets money back isn't decided, so the team looks at each case.
  */
+export const REFUND_RULE = 'If our team gives a client money back, it comes off your pay for that visit. If you were already paid, it comes off your next pay.'
 export const REFUND_REASONS = [
   { key: 'emergency', label: 'Illness or an emergency' },
   { key: 'visit', label: 'Something went wrong with the visit' },
@@ -59,12 +61,12 @@ export const REFUND_REASONS = [
 ] as const
 export const REFUND_KEYS = REFUND_REASONS.map(r => r.key)
 export const refundReason = (key: string) => REFUND_REASONS.find(r => r.key === key)?.label ?? ''
-/** cook: it is taken off the cook's pay. us: the cook keeps the money and the business pays. */
+/** cook: it is taken off the cook's pay. us: the business pays. That is only for a service fee, which the cook never got, and for refunds from before the rule. */
 export type RefundPayer = 'cook' | 'us'
 /** One charge on the team's page. */
 export interface TeamPayment {
   bookingId: number; what: PayFor | 'tip'; client: string; clientEmail: string; cook: string; slot: string | null; cents: number; status: PayStatus
-  /** Given back already, and the most that can come off the cook's pay. */
-  back: number; cookLeft: number
+  /** Given back already. */
+  back: number
   refunds: { cents: number; payer: RefundPayer; status: 'due' | 'paid' | 'failed'; at: string }[]
 }

@@ -1,4 +1,4 @@
-import { CUISINES, KEEP_DAYS, LATE_CANCEL_HOURS, LATE_CANCEL_IS_EXAMPLE, LATE_CANCEL_PERCENT, MAX_COOKS, MAX_OFFERS, lengthsText } from '@cook/shared'
+import { CUISINES, KEEP_DAYS, LATE_CANCEL_HOURS, LATE_CANCEL_IS_EXAMPLE, LATE_CANCEL_PERCENT, MAX_COOKS, MAX_OFFERS, REFUND_RULE, lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -47,6 +47,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ['Cooking with us', [
     ['How do I become a cook?', 'Join as a cook, fill in your profile, and follow the steps on the Approval page.'],
     ['Who pays for the checks?', 'We pay for the background check. You pay for your own food safety course, which costs about $15.'],
+    ['What if a client gets money back?', `${REFUND_RULE} Our team looks at each case first, and you can tell us your side.`],
     ['What would I keep from a visit?', 'Before you accept a request, the app estimates what the drive and the self-employment tax cost you, what is left for each hour, and what the weather does to the drive. Only you see it. It is an estimate, not tax advice.'],
     ['Can I take a break?', 'Yes. Choose “Take a break” on your profile. New requests stop until you turn them back on, and visits you already have go ahead.'],
     ['Do I have to cook every dish in my cuisines?', 'No. Clients can ask for any dish in them, but you agree to each dish before a visit is booked.'],

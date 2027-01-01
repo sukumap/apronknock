@@ -1,3 +1,4 @@
+import { REFUND_RULE } from '@cook/shared'
 import type { Me, Role } from '@cook/shared'
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -31,6 +32,7 @@ export default function Signup() {
         <ZipField value={f.zip} onChange={set('zip')} />
       </View>
       <T soft size="small">{role === 'cook' ? 'Clients near your ZIP code can find you. Nobody else sees it.' : 'We use your ZIP code to find cooks who come to you. You add the street later.'}</T>
+      {role === 'cook' ? <Panel><T bold>Good to know about your pay</T><T>{REFUND_RULE}</T></Panel> : null}
       <Problem text={a.error} />
       <Row>
         <Button label="Create account" kind="main" busy={a.busy} onPress={submit} disabled={f.name.trim().length < 2 || !f.email || f.password.length < 10 || f.city.trim().length < 2 || !isState(f.state) || !isZip(f.zip)} />

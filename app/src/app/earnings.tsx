@@ -1,4 +1,4 @@
-import { MONTHS, dollars, longSlot } from '@cook/shared'
+import { MONTHS, REFUND_RULE, dollars, longSlot } from '@cook/shared'
 import type { EarningLine, Earnings as Data } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { Platform, View } from 'react-native'
@@ -24,7 +24,7 @@ export default function Earnings() {
         {e.mode === 'practice' ? <Panel><T bold>Practice mode</T><T>No real money moves yet, so these amounts show what you would have been paid.</T></Panel> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{big('Coming up', e.ahead.cents, e.ahead.visits)}{big('This month', e.month.cents, e.month.visits)}{big('All finished visits', e.all.cents, e.all.visits)}</View>
         {e.tipCents || e.lateCents ? <T>{[e.tipCents && `${dollars(e.tipCents)} in tips`, e.lateCents && `${dollars(e.lateCents)} for late cancellations`].filter(Boolean).join(' and ')} on top of that.</T> : null}
-        {e.backCents ? <T>{dollars(e.backCents)} was taken off again, because clients got money back.</T> : null}
+        {e.backCents ? <T>{dollars(e.backCents)} went back to clients. It is already taken off the amounts here.</T> : null}
         {e.waiting ? <T>{dollars(e.waiting)} is for finished visits that aren’t paid yet.</T> : null}
         {e.next ? <Panel><T bold>Your next visit</T><T>You earn {dollars(e.next.cents)} on {longSlot(e.next.slot, e.next.hours)}, with {e.next.with}</T><Row><Button label="Open the visit" onPress={() => go.push({ pathname: '/visits/[id]', params: { id: e.next!.id } })} /></Row></Panel> : null}
         {e.months.length ? <Stack>
@@ -35,6 +35,7 @@ export default function Earnings() {
             <Fact name="Driving">{m.miles ? `About ${m.miles} miles, ${dollars(m.carCents)}` : 'Not known'}</Fact>
             <Fact name="Left for you">{`About ${dollars(m.keepCents)}`}</Fact>
           </View>)}
+          <T soft size="small">{REFUND_RULE} We tell you each time.</T>
           <T soft size="small">Driving and what is left are estimates. They take away the cost of your car, your other costs and self-employment tax, but not income tax. Keep your own record of miles and receipts for your tax return.</T>
           {Platform.OS === 'web' ? <Row><Button busy={a.busy} label="Download as a spreadsheet" onPress={() => void sheet()} /></Row> : null}
           <Problem text={a.error} />

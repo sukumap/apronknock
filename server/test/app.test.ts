@@ -989,7 +989,7 @@ test('nobody else can open a visit or a question, or do anything with them', asy
   await fails(404, 'imani', 'GET', `/bookings/${b.id}/costs`)
   for (const path of ['cooks', 'today', 'reviews', 'numbers', 'reports', 'waitlist', 'payments', 'history']) { await fails(401, null, 'GET', `/admin/${path}`); for (const who of ['sam', 'rosa']) await fails(403, who, 'GET', `/admin/${path}`) }
   await fails(403, 'sam', 'POST', '/admin/payments/1/waive', { reason: 'goodwill' })
-  await fails(403, 'rosa', 'POST', '/admin/payments/1/refund', { what: 'visit', cents: 1, left: 1, payer: 'us', reason: 'goodwill' })
+  await fails(403, 'rosa', 'POST', '/admin/payments/1/refund', { what: 'visit', cents: 1, left: 1, reason: 'goodwill' })
 })
 
 test('a cook sees allergies only while they matter', async () => {
@@ -1136,11 +1136,11 @@ test('a live server keeps the team page closed until the second code is on', asy
 })
 
 /* ---------- money back and the history ---------- */
-const back = (b: Booking, r: object) => ok('team', 'POST', `/admin/payments/${b.id}/refund`, { what: 'visit', payer: 'us', reason: 'food', ...r })
-test('the team gives money back, never more than was paid, and says who pays for it', async () => {
+const back = (b: Booking, r: object) => ok('team', 'POST', `/admin/payments/${b.id}/refund`, { what: 'visit', reason: 'food', ...r })
+test('the team gives money back, never more than was paid, and it comes off the cook’s pay', async () => {
   const b = await finish(await booked()), url = `/admin/payments/${b.id}/refund`, all = b.totalCents, was = await ok('rosa', 'GET', '/me/earnings')
   await act('sam', b, 'tip', { cents: 1000, method: await wallet() })
-  const r = { what: 'visit', payer: 'us', reason: 'food' }
+  const r = { what: 'visit', reason: 'food' }
   await fails(400, 'team', 'POST', url, { ...r, cents: all + 1, left: all })
   await fails(400, 'team', 'POST', url, { ...r, cents: 0, left: all })
   await fails(400, 'team', 'POST', url, { ...r, cents: 100, left: all, reason: 'because' })
@@ -1149,16 +1149,17 @@ test('the team gives money back, never more than was paid, and says who pays for
   assert.deepEqual(rows.map((p: any) => [p.what, p.cents, p.back]).sort(), [['tip', 1000, 0], ['visit', all, 2500]])
   await fails(409, 'team', 'POST', url, { ...r, cents: 2500, left: all })
   assert.equal((await see('sam', b)).payment!.back, 2500)
-  assert.equal((await see('rosa', b)).payment!.back, 0, 'the cook keeps the pay, and isn’t told')
-  await back(b, { cents: all - 2500, left: all - 2500, payer: 'cook' })
-  await back(b, { what: 'tip', cents: 1000, left: 1000, payer: 'cook' })
+  assert.equal((await see('rosa', b)).payment!.back, 2500)
+  await fails(400, 'team', 'POST', url, { ...r, cents: 1, left: all - 2500, payer: 'us' })
+  await back(b, { cents: all - 2500, left: all - 2500 })
+  await back(b, { what: 'tip', cents: 1000, left: 1000 })
   await fails(400, 'team', 'POST', url, { ...r, cents: 1, left: 0 })
   const now = await ok('rosa', 'GET', '/me/earnings'), line = (await ok('rosa', 'GET', '/me/earnings/lines')).at(-1)
-  assert.deepEqual([now.backCents, now.all.cents, line.backCents], [all - 2500 + 1000, was.all.cents, all - 2500 + 1000])
-  assert.deepEqual([(await see('rosa', b)).payment!.back, (await see('sam', b)).tip!.back], [all - 2500, 1000])
+  assert.deepEqual([now.backCents, now.all.cents, now.tipCents, line.backCents], [all + 1000, was.all.cents - all, 0, all + 1000])
+  assert.deepEqual([(await see('rosa', b)).payment!.back, (await see('sam', b)).tip!.back], [all, 1000])
   const told = async (who: string) => (await ok(who, 'GET', '/me/notices')).list.map((n: any) => n.text)
   assert.ok((await told('sam')).includes('You get $25 back from a visit'))
-  assert.equal((await told('rosa')).filter((t: string) => /taken off your pay/.test(t)).length, 2)
+  assert.equal((await told('rosa')).filter((t: string) => /comes off your pay/.test(t)).length, 3)
   assert.equal((await ok('team', 'GET', '/admin/numbers')).backCents, all + 1000)
   assert.deepEqual((await ok('team', 'GET', '/admin/payments?find=sam%20t')).length, 2)
   assert.deepEqual(await ok('team', 'GET', '/admin/payments?find=nobody'), [])
@@ -1168,7 +1169,7 @@ test('a late fee can be cancelled before it is paid, and given back after', asyn
   let b = await booked()
   db.run(`UPDATE bookings SET late_method=(SELECT id FROM pay_methods WHERE id=?) WHERE id=?`, await wallet('declined'), b.id)
   soon(b, 5); b = await act('sam', b, 'cancel', { sure: true })
-  await fails(409, 'team', 'POST', `/admin/payments/${b.id}/refund`, { what: 'late', cents: 100, left: b.payment!.cents, payer: 'cook', reason: 'emergency' })
+  await fails(409, 'team', 'POST', `/admin/payments/${b.id}/refund`, { what: 'late', cents: 100, left: b.payment!.cents, reason: 'emergency' })
   await ok('team', 'POST', `/admin/payments/${b.id}/waive`, { reason: 'emergency' })
   assert.equal((await see('sam', b)).payment!.status, 'waived')
   await fails(409, 'team', 'POST', `/admin/payments/${b.id}/waive`, { reason: 'emergency' })

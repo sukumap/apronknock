@@ -1,5 +1,5 @@
 import { REFUND_REASONS, dollars, longDate, slotDate } from '@cook/shared'
-import type { PayStatus, RefundPayer, TeamPayment } from '@cook/shared'
+import type { PayStatus, TeamPayment } from '@cook/shared'
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { useAction, useLoad } from '../lib/hooks'
@@ -13,7 +13,7 @@ const REASONS = REFUND_REASONS.map(r => ({ value: r.key as string, label: r.labe
 export function MoneyBack() {
   const [find, setFind] = useState(''), [asked, setAsked] = useState(''), { data, error, load } = useLoad<TeamPayment[]>(`/admin/payments?find=${encodeURIComponent(asked)}`)
   return <>
-    <Panel><T bold>There is no refund rule yet</T><T>Decide each case yourself, and treat similar cases the same way. The client hears about it. The cook hears about it only when it changes their pay.</T></Panel>
+    <Panel><T bold>Money back comes off the cook’s pay</T><T>Ask the cook what happened before you decide. Look at each case yourself, and treat similar cases the same way. The client and the cook both hear about it.</T></Panel>
     <Row style={{ alignItems: 'flex-end' }}><Field label="Visit number, name or email" value={find} onChangeText={setFind} maxLength={100} autoCorrect={false} box={{ flexGrow: 1, flexBasis: 220 }} onSubmitEditing={() => setAsked(find.trim())} /><Button label="Search" onPress={() => setAsked(find.trim())} /></Row>
     {!data ? <Waiting error={error} retry={load} /> : data.length ? data.map(p => <One key={`${p.bookingId} ${p.what}`} p={p} load={load} />) : <T>{asked ? 'No payment matches that.' : 'No payments yet.'}</T>}
     <T soft size="small">Practice mode: no real money moves.</T>
@@ -36,15 +36,15 @@ function One({ p, load }: { p: TeamPayment; load(): Promise<void> }) {
   )
 }
 function Back({ p, left, busy, send, close }: { p: TeamPayment; left: number; busy: boolean; send(b: object): void; close(): void }) {
-  const [all, setAll] = useState<boolean | null>(null), [typed, setTyped] = useState(''), [payer, setPayer] = useState<RefundPayer | null>(null), [reason, setReason] = useState<string | null>(null)
-  const cents = all ? left : /^\d{1,5}(\.\d\d?)?$/.test(typed.trim()) ? Math.round(Number(typed) * 100) : 0, tooMuch = payer === 'cook' && cents > p.cookLeft, ok = cents > 0 && cents <= left && !tooMuch && payer && reason
+  const [all, setAll] = useState<boolean | null>(null), [typed, setTyped] = useState(''), [reason, setReason] = useState<string | null>(null)
+  const cents = all ? left : /^\d{1,5}(\.\d\d?)?$/.test(typed.trim()) ? Math.round(Number(typed) * 100) : 0, ok = cents > 0 && cents <= left && reason
   return (
     <Stack>
       <Stack gap={6}><T bold>How much?</T><Choices small label="How much" value={all === null ? null : all ? 'all' : 'part'} onChange={v => setAll(v === 'all')} options={[{ value: 'all', label: `All of it, ${dollars(left)}` }, { value: 'part', label: 'Another amount' }]} />
         {all === false ? <Field label="Dollars" value={typed} onChangeText={setTyped} inputMode="decimal" maxLength={8} style={{ width: 120 }} help={`Up to ${dollars(left)}.`} /> : null}</Stack>
-      <Stack gap={6}><T bold>Who pays for it?</T><Choices small label="Who pays for it" value={payer} onChange={setPayer} options={[{ value: 'us', label: 'We do, the cook keeps the pay' }, { value: 'cook', label: 'It comes off the cook’s pay' }]} />{tooMuch ? <T bad>At most {dollars(p.cookLeft)} can come off the cook’s pay.</T> : null}</Stack>
       <Stack gap={6}><T bold>Why?</T><Choices small label="Why" value={reason} onChange={setReason} options={REASONS} /><T soft size="small">Only the team sees the reason.</T></Stack>
-      <Row><Button kind="main" busy={busy} disabled={!ok} label={ok ? `Give ${dollars(cents)} back` : 'Answer all three first'} onPress={() => send({ what: p.what, cents, left, payer, reason })} /><Button label="Never mind" onPress={close} /></Row>
+      {cents > 0 && cents <= left ? <T>{dollars(cents)} comes off the pay of {p.cook}.</T> : null}
+      <Row><Button kind="main" busy={busy} disabled={!ok} label={ok ? `Give ${dollars(cents)} back` : 'Answer both first'} onPress={() => send({ what: p.what, cents, left, reason })} /><Button label="Never mind" onPress={close} /></Row>
     </Stack>
   )
 }
