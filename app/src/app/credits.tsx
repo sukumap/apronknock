@@ -1,4 +1,4 @@
-import { PHOTO_CREDITS } from '@cook/shared'
+import { HOME_CREDITS, PHOTO_CREDITS } from '@cook/shared'
 import { Link } from 'expo-router'
 import type { Href } from 'expo-router'
 import { Page } from '../components/Page'
@@ -10,8 +10,8 @@ export default function Credits() {
   return (
     <Page title="Photo credits" narrow>
       <T size="title" aria-level={1}>Photo credits</T>
-      <T>These people took the food photos on the menu. Each photo was cropped and made smaller. Photos on other cooks’ pages come from the cooks themselves.</T>
-      {PHOTO_CREDITS.map(p => (
+      <T>These people took the photos on the menu, the home page and the benefits page. Each photo was cropped and made smaller. Photos on other cooks’ pages come from the cooks themselves.</T>
+      {[...HOME_CREDITS, ...PHOTO_CREDITS].map(p => (
         <Stack key={p.file} gap={2}>
           <T bold>{p.dish}</T>
           <T><A href={p.page}>{p.title}</A> by {p.artist}</T>

@@ -1,4 +1,4 @@
-export { PHOTO_CREDITS } from './credits.ts'
+export { HOME_CREDITS, PHOTO_CREDITS } from './credits.ts'
 export { CUISINES, MENU, menuPhoto } from './menu.ts'
 export type { MenuDish } from './menu.ts'
 import type { MenuDish } from './menu.ts'

@@ -7,6 +7,7 @@ const HOME: Card = { title: `${APP_NAME}: a cook who comes to your home`, text: 
 const PAGES: Record<string, Partial<Card>> = {
   '/cooks': { title: `Find a cook | ${APP_NAME}`, text: `Cooks for ${CUISINES.length} cuisines who come to your home. See their menus, prices and reviews.` },
   '/how-it-works': { title: `How it works | ${APP_NAME}` },
+  '/benefits': { title: `Benefits for clients and cooks | ${APP_NAME}`, text: 'Home-cooked food without the work for you. Your own price and hours for the cook.' },
   '/faq': { title: `Questions and answers | ${APP_NAME}`, text: 'Booking, food, safety and paying, answered.' },
   '/cook-with-us': { title: `Cook with us | ${APP_NAME}`, text: 'Get paid to cook in people’s homes. You set your price and your hours, and we pay for the background check.' },
   '/waitlist': { title: `Join the waitlist | ${APP_NAME}`, text: 'Leave your email and we will write when there are cooks near you.' },

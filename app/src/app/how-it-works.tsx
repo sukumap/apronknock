@@ -29,11 +29,11 @@ export default function HowItWorks() {
       <T style={{ maxWidth: 640 }}>A cook comes to your home, makes the dishes you chose, and leaves them in your fridge for the next {KEEP_DAYS} days.</T>
       <View role="list" style={{ gap: wide ? 30 : 26, marginTop: 8 }}>{CLIENT.map(([title, text, photo, alt], i) => (
         <View key={title} role="listitem" style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 28 : 12, alignItems: wide ? 'center' : 'stretch' }}>
-          <Image source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: wide ? 260 : '100%', height: 'auto', aspectRatio: wide ? 4 / 3 : 2, borderRadius: 14 }} />
+          <Image role="img" source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: wide ? 260 : '100%', height: 'auto', aspectRatio: wide ? 4 / 3 : 2, borderRadius: 14 }} />
           <Stack gap={6} style={wide ? { flex: 1, maxWidth: 560 } : undefined}><T size="heading">{i + 1}. {title}</T><T>{text}</T></Stack>
         </View>))}
       </View>
-      <Row><Button kind="main" label="Find a cook" onPress={() => go.push('/cooks')} /><Button kind="quiet" label="Read the questions and answers" onPress={() => go.push('/faq')} /></Row>
+      <Row><Button kind="main" label="Find a cook" onPress={() => go.push('/cooks')} /><Button kind="quiet" label="Read the questions and answers" onPress={() => go.push('/faq')} /><Button kind="quiet" label="See the benefits" onPress={() => go.push('/benefits')} /></Row>
       <Panel style={{ marginTop: 14, padding: wide ? 26 : 16, gap: 18 }}>
         <T size="title" aria-level={2}>If you want to cook</T>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 20 }}>{COOK.map(([title, text]) => <Stack key={title} gap={4} style={{ flexGrow: 1, flexBasis: wide ? '45%' : '100%' }}><T bold>{title}</T><T>{text}</T></Stack>)}</View>

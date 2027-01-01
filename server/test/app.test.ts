@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { CHECKLIST, MENU, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { CHECKLIST, HOME_CREDITS, MENU, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
@@ -313,6 +313,7 @@ test('a cook’s menu follows the cuisines they chose', async () => {
 
 test('every menu dish has a photo and a credit', async () => {
   assert.deepEqual(MENU.map(d => d.key).sort(), PHOTO_CREDITS.map(p => p.file).sort())
+  assert.deepEqual(readdirSync(resolve(import.meta.dirname, '../../app/assets/home')).sort(), HOME_CREDITS.map(p => `${p.file}.jpg`).sort())
   for (const d of MENU) assert.equal((await app.inject(`/api/photos/${d.photo}`)).statusCode, 200, d.key)
 })
 

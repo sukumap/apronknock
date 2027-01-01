@@ -30,7 +30,7 @@ export default function CookWithUs() {
           <T>Busy people near you want good home cooking for the next two days. You come over, cook the dishes you agreed on, and leave the food in the fridge.</T>
           {join}
         </Stack>
-        <Image source={require('../../assets/dishes/enchiladas.jpg')} alt="Chicken enchiladas" aria-label="Chicken enchiladas" resizeMode="cover" style={{ width: wide ? 380 : '100%', height: 'auto', aspectRatio: wide ? 4 / 3 : 2, borderRadius: 14 }} />
+        <Image role="img" source={require('../../assets/dishes/enchiladas.jpg')} alt="Chicken enchiladas" aria-label="Chicken enchiladas" resizeMode="cover" style={{ width: wide ? 380 : '100%', height: 'auto', aspectRatio: wide ? 4 / 3 : 2, borderRadius: 14 }} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24, marginTop: 10 }}>{WHY.map(([title, text]) => <Stack key={title} gap={4} style={{ flexGrow: 1, flexBasis: wide ? '45%' : '100%' }}><T size="heading">{title}</T><T>{text}</T></Stack>)}</View>
       <T size="title" aria-level={2} style={{ marginTop: 14 }}>Before clients can find you</T>

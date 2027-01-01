@@ -1,14 +1,17 @@
 import { CUISINES, VISIT_HOURS, dollars } from '@cook/shared'
 import type { CookCard } from '@cook/shared'
 import { Redirect, useRouter } from 'expo-router'
-import { Image, StyleSheet, View } from 'react-native'
+import { Image, StyleSheet, View, useWindowDimensions } from 'react-native'
+import type { ImageSourcePropType } from 'react-native'
 import { CookTile } from '../components/CookTile'
 import { CuisineTile } from '../components/CuisineTile'
 import { Page } from '../components/Page'
+import { Rolling } from '../components/Rolling'
+import type { Picture } from '../components/Rolling'
 import { Button, Fact, Panel, Row, Stack, T } from '../components/ui'
 import { useLoad } from '../lib/hooks'
 import { useSession } from '../lib/session'
-import { useTheme, useWide } from '../lib/theme'
+import { AUBERGINE, useWide } from '../lib/theme'
 
 const STEPS = [
   ['Offer a few times', 'Pick up to three that suit you. The cook chooses one.'],
@@ -16,17 +19,25 @@ const STEPS = [
   ['Settle who brings what', 'You have the ingredients ready from a shared list. The cook brings a small kit.'],
   ['Come home to dinner', 'Food is packed, labelled and in your fridge, ready to eat within two days.'],
 ]
-const SHELF = [
-  ['Chicken enchiladas', require('../../assets/dishes/enchiladas.jpg')],
-  ['Spinach paneer', require('../../assets/dishes/paneer.jpg')],
-  ['Shrimp noodles', require('../../assets/dishes/noodles.jpg')],
-  ['Jollof rice', require('../../assets/dishes/jollof.jpg')],
-  ['Mapo tofu', require('../../assets/dishes/tofu.jpg')],
-  ['Vegetable biryani', require('../../assets/dishes/biryani.jpg')],
-] as const
+const ROLL: Picture[] = [
+  { photo: require('../../assets/home/rolling-pin.jpg'), alt: 'Hands rolling out yellow dough with a wooden rolling pin', caption: 'Dough, rolled by hand' },
+  { photo: require('../../assets/home/carrots.jpg'), alt: 'Bunches of fresh carrots', caption: 'Carrots from a market in Ann Arbor' },
+  { photo: require('../../assets/home/peppers.jpg'), alt: 'Hands cutting red peppers on a board in a home kitchen', caption: 'Peppers, cut fresh' },
+  { photo: require('../../assets/home/wok.jpg'), alt: 'Vegetables frying in a wok with a wooden spoon', caption: 'A quick turn in the wok' },
+  { photo: require('../../assets/home/ravioli.jpg'), alt: 'Rows of fresh ravioli on a wooden board', caption: 'Ravioli, ready for the pot' },
+  { photo: require('../../assets/home/dinner.jpg'), alt: 'A family table with bread rolls, meat and side dishes', caption: 'Dinner at your own table' },
+]
+const CRAFT: [title: string, text: string, photo: ImageSourcePropType, alt: string][] = [
+  ['It starts from scratch', 'Flour and eggs become pasta, flatbread or dumplings on your own counter.', require('../../assets/home/eggs.jpg'), 'Eggs in a ring of flour, with a fork'],
+  ['It tastes the way you like it', 'Less heat for the children, more garlic for you. Tell the cook, and it goes in the pot that way.', require('../../assets/home/spices.jpg'), 'Small bowls of spices, herbs and chopped onion on a tray'],
+  ['It gets the time it needs', 'Stews and sauces simmer while you are at work or with your family.', require('../../assets/home/pot.jpg'), 'A black pot on a stove, with a wooden spoon in it'],
+  ['It is cooked with care', 'The cook brings a food thermometer, and labels every container with the date.', require('../../assets/home/roast.jpg'), 'A roast with carrots and squash, and a thermometer in it'],
+]
 
 export default function Home() {
-  const { me, ready } = useSession(), go = useRouter(), c = useTheme(), wide = useWide()
+  const { me, ready } = useSession(), go = useRouter(), wide = useWide()
+  // Keeps the words in line with the page below, while the pictures run to the edge of the screen.
+  const edge = Math.max(18, (useWindowDimensions().width - 1120) / 2 + 18)
   const { data } = useLoad<CookCard[]>(ready && !me ? '/cooks' : null), cooks = data ?? []
   const best = cooks.filter(k => k.nextOpen).sort((a, b) => (b.rating?.stars ?? 0) - (a.rating?.stars ?? 0) || (b.rating?.count ?? 0) - (a.rating?.count ?? 0)).slice(0, 3)
   // The price in the middle of what today's cooks ask, so the example stays true as cooks join.
@@ -34,20 +45,42 @@ export default function Home() {
   if (ready && me) return <Redirect href={me.role === 'admin' ? '/admin' : me.role === 'cook' ? '/visits' : '/cooks'} />
   return (
     <Page title="A cook who comes to you" full={
-      <View style={{ backgroundColor: c.saffron }}>
-        <View style={[s.hero, wide && { flexDirection: 'row', alignItems: 'center', paddingVertical: 64 }]}>
-          <Stack gap={18} style={wide ? { flex: 1 } : undefined}>
-            <T size={wide ? 'hero' : 'title'} color={c.onSaffron} style={wide ? { fontSize: 54, lineHeight: 56 } : { fontSize: 38, lineHeight: 40 }}>Home-cooked food for the next two days</T>
-            <T color={c.onSaffron} style={{ fontSize: 18, lineHeight: 27, maxWidth: 480 }}>Book a cook who comes to your home, cooks the dishes you agreed on, and leaves them in your fridge.</T>
-            <Row>
-              <Button label="Find a cook" onPress={() => go.push('/cooks')} style={{ backgroundColor: '#451741', borderColor: '#451741' }} kind="main" ink="#fff" />
-              <Button label="Cook with us" kind="quiet" ink={c.onSaffron} onPress={() => go.push('/cook-with-us')} style={{ paddingHorizontal: 8 }} />
+      <View style={{ backgroundColor: AUBERGINE, flexDirection: wide ? 'row' : 'column-reverse', justifyContent: 'flex-end' }}>
+        <View style={wide ? { width: '44%' } : undefined}>
+          <Stack gap={20} style={wide ? [s.words, { paddingLeft: edge, paddingRight: 40, paddingVertical: 64 }] : [s.words, { paddingTop: 26, paddingBottom: 34 }]}>
+            <T size="hero" color="#fff" style={wide ? { fontSize: 58, lineHeight: 60 } : { fontSize: 40, lineHeight: 42 }}>Come home to the smell of dinner</T>
+            <T color="#fff" style={{ fontSize: 18, lineHeight: 28, maxWidth: 440 }}>A cook comes to your kitchen, makes the dishes you chose, and leaves them in your fridge for the next two days.</T>
+            <Row style={{ gap: 18 }}>
+              <Button label="Find a cook" onPress={() => go.push('/cooks')} style={{ backgroundColor: '#ffc531', borderColor: '#ffc531' }} kind="main" ink="#2a0f28" />
+              <Button label="Cook with us" kind="quiet" ink="#fff" onPress={() => go.push('/cook-with-us')} />
             </Row>
           </Stack>
-          <View style={[s.shelf, wide && { flex: 1 }]}>{SHELF.slice(0, wide ? 6 : 3).map(([name, photo]) => <View key={name} style={s.box}><Image source={photo} alt={name} aria-label={name} resizeMode="cover" style={s.photo} /></View>)}</View>
         </View>
+        <Rolling pictures={ROLL} style={wide ? { width: '56%', minHeight: 540 } : { width: '100%', aspectRatio: 1.25 }} />
       </View>
     }>
+      <View style={{ paddingVertical: wide ? 44 : 12, gap: wide ? 30 : 22 }}>
+        <T size="title" aria-level={2} style={wide ? { fontSize: 40, lineHeight: 44, maxWidth: 620 } : undefined}>Real cooking, in your own kitchen</T>
+        <View role="list" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: wide ? 24 : 18 }}>
+          {CRAFT.map(([title, text, photo, alt], i) => (
+            <View key={title} role="listitem" style={wide ? { flexBasis: i === 0 || i === 3 ? '54%' : '40%', flexGrow: 1, gap: 12 } : { width: '100%', gap: 10 }}>
+              <Image role="img" source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: '100%', height: wide ? 300 : 210, borderRadius: 14 }} />
+              <Stack gap={4}><T size="heading" aria-level={3}>{title}</T><T soft style={{ maxWidth: 460 }}>{text}</T></Stack>
+            </View>))}
+        </View>
+      </View>
+      <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'center' : 'stretch', gap: wide ? 48 : 18, paddingVertical: wide ? 28 : 8 }}>
+        <Image role="img" source={require('../../assets/home/table.jpg')} alt="A long table set for dinner, with bread and fruit in the middle" aria-label="A long table set for dinner, with bread and fruit in the middle" resizeMode="cover" style={wide ? { flex: 1, height: 400, borderRadius: 14 } : { width: '100%', height: 240, borderRadius: 14 }} />
+        <Stack gap={12} style={wide ? { flex: 1 } : undefined}>
+          <T size="title" aria-level={2} style={wide ? { fontSize: 36, lineHeight: 40 } : undefined}>Then everyone sits down together</T>
+          <T style={{ maxWidth: 460 }}>The cooking is done and the kitchen is clean. What is left is the good part: a warm plate, your own table, and the people you like to eat with.</T>
+          <Row><Button label="What’s in it for you, and for the cook" onPress={() => go.push('/benefits')} /></Row>
+        </Stack>
+      </View>
+      <View style={{ paddingVertical: wide ? 24 : 8, gap: 14 }}>
+        <T size="title" aria-level={2}>What do you feel like eating?</T>
+        <View role="group" aria-label="Cuisines" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{CUISINES.map(x => <CuisineTile key={x} name={x} size={wide ? 142 : 104} onPress={() => go.push({ pathname: '/cooks', params: { cuisine: x } })} />)}</View>
+      </View>
       <View style={{ paddingVertical: wide ? 34 : 8, gap: 24 }}>
         <T size="title" aria-level={2}>How a visit works</T>
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 34 : 20 }}>
@@ -70,10 +103,6 @@ export default function Home() {
         <View role="list" style={{ flexDirection: wide ? 'row' : 'column', gap: 18 }}>{best.map(k => <CookTile key={k.id} k={k} style={wide ? { flex: 1 } : undefined} />)}</View>
         <Row><Button label="See all cooks" onPress={() => go.push('/cooks')} /></Row>
       </View> : null}
-      <View style={{ paddingVertical: wide ? 24 : 8, gap: 14 }}>
-        <T size="title" aria-level={2}>Browse by cuisine</T>
-        <View role="group" aria-label="Cuisines" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{CUISINES.map(x => <CuisineTile key={x} name={x} size={wide ? 142 : 104} onPress={() => go.push({ pathname: '/cooks', params: { cuisine: x } })} />)}</View>
-      </View>
       <View style={{ paddingVertical: wide ? 24 : 8, gap: 10, maxWidth: 640 }}>
         <T size="title" aria-level={2}>Before a cook is listed</T>
         <T>Each cook shows a current food safety certificate, does an interview and trial cook, and completes an identity and criminal record check. Their page says when that check was done.</T>
@@ -81,9 +110,4 @@ export default function Home() {
     </Page>
   )
 }
-const s = StyleSheet.create({
-  hero: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 34, gap: 30 },
-  shelf: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  box: { flexBasis: '30%', flexGrow: 1 },
-  photo: { width: '100%', height: 'auto', aspectRatio: 4 / 3, borderRadius: 12 },
-})
+const s = StyleSheet.create({ words: { width: '100%', paddingHorizontal: 18, justifyContent: 'center', flexGrow: 1 } })

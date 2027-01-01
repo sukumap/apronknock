@@ -1,5 +1,6 @@
 /** Where the photos in app/assets/dishes come from. Keep this list in step with that folder. */
-export const PHOTO_CREDITS: { file: string; dish: string; title: string; artist: string; licence: string; licenceUrl: string; page: string }[] = [
+interface Credit { file: string; dish: string; title: string; artist: string; licence: string; licenceUrl: string; page: string }
+export const PHOTO_CREDITS: Credit[] = [
   { file: 'tacos', dish: 'Vegetable tacos', title: 'Tacos Mexican Meal', artist: 'VinaConstanze from Pixabay', licence: 'CC0 (free to use)', licenceUrl: 'https://creativecommons.org/publicdomain/zero/1.0/deed.en', page: 'https://commons.wikimedia.org/wiki/File:Tacos_Mexican_Meal.jpg' },
   { file: 'beans-rice', dish: 'Red beans and rice', title: 'Red beans and rice (9452196444)', artist: 'jeffreyw', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0', page: 'https://commons.wikimedia.org/wiki/File:Red_beans_and_rice_(9452196444).jpg' },
   { file: 'enchiladas', dish: 'Chicken enchiladas', title: 'Slow Cooker Stacked Chicken Enchiladas 2 (29001071581)', artist: 'Sharon Chen', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0', page: 'https://commons.wikimedia.org/wiki/File:Slow_Cooker_Stacked_Chicken_Enchiladas_2_(29001071581).jpg' },
@@ -96,4 +97,20 @@ export const PHOTO_CREDITS: { file: string; dish: string; title: string; artist:
   { file: 'ackee', dish: 'Ackee and saltfish', title: 'Ackee and Saltfish', artist: 'gailf548 from New York State, USA', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0', page: 'https://commons.wikimedia.org/wiki/File:Ackee_and_Saltfish.jpg' },
   { file: 'rice-peas', dish: 'Rice and peas', title: 'Limón - Rice and Beans', artist: 'AndSalx95', licence: 'CC0 (free to use)', licenceUrl: 'https://creativecommons.org/publicdomain/zero/1.0/deed.en', page: 'https://commons.wikimedia.org/wiki/File:Lim%C3%B3n_-_Rice_and_Beans.jpg' },
   { file: 'ropa-vieja', dish: 'Ropa vieja', title: 'MyPlate gov Cultural Food (20241025-USDA-FNS-UNK-0069)', artist: 'USDAgov', licence: 'Public domain', licenceUrl: 'https://commons.wikimedia.org/wiki/File:MyPlate_gov_Cultural_Food_(20241025-USDA-FNS-UNK-0069).jpg', page: 'https://commons.wikimedia.org/wiki/File:MyPlate_gov_Cultural_Food_(20241025-USDA-FNS-UNK-0069).jpg' },
+]
+
+/** The same for app/assets/home, the photos on the home page and the benefits page. */
+export const HOME_CREDITS: Credit[] = [
+  { file: 'rolling-pin', dish: 'Rolling out yellow dough', title: 'Rolling Pin Dough Alfajores Chilean Caramel Cookies December 07, 20105', artist: 'Steven Depolo', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/stevendepolo/5250530592' },
+  { file: 'carrots', dish: 'Carrots at a farmers market', title: 'Ann Arbor ~ November 2012 ~ Kerrytown Farmers Market', artist: 'VasenkaPhotography', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/vasenka/8173176327' },
+  { file: 'peppers', dish: 'Cutting red peppers', title: 'Preparing the Mise En Place - Jacob David Schneider (12 August 2013)', artist: 'C. Kelly Roberts', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/ckroberts61/16774566003' },
+  { file: 'wok', dish: 'Vegetables in a wok', title: 'vegetarian stir fry', artist: 'Rusty Clark - On the Air M-F 8am-noon', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/rusty_clark/7993491624' },
+  { file: 'ravioli', dish: 'Fresh ravioli', title: 'Homemade ravioli', artist: 'Jessica Spengler', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/wordridden/3426391951' },
+  { file: 'dinner', dish: 'Dinner on a family table', title: 'Thanksgiving dinner 2010', artist: 'André Natta', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/acnatta/5208131080/' },
+  { file: 'eggs', dish: 'Eggs in a ring of flour', title: 'Basic pasta dough recipe', artist: 'missy', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/missy-and-the-universe/3717666449' },
+  { file: 'spices', dish: 'A tray of spices', title: 'Cooking demo spices', artist: 'Brian Snelson', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/exfordy/367011199' },
+  { file: 'pot', dish: 'A pot on the stove', title: 'Pot on Stove', artist: 'furtwangl', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/furtwangl/4060217696' },
+  { file: 'roast', dish: 'A roast with a thermometer', title: 'Sunday Roast', artist: 'Tim Lucas', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/toolmantim/6274457138' },
+  { file: 'table', dish: 'A table set for dinner', title: 'Thanksgiving Table', artist: 'Dwight Sipler', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/photofarmer/6397553549' },
+  { file: 'apron', dish: 'A cook in an apron', title: 'Cooking Apron (EU)', artist: 'Spreadshirt', licence: 'CC BY 2.0', licenceUrl: 'https://creativecommons.org/licenses/by/2.0/', page: 'https://www.flickr.com/photos/spreadshirt/7739865600' },
 ]
