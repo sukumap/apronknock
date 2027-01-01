@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { CHECKLIST, HOME_CREDITS, MENU, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { CHECKLIST, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
@@ -26,7 +26,7 @@ beforeEach(async () => {
   db = new Db(':memory:')
   await seed(db)
   app = await buildApp(db, { limitSignIns: 1000 })
-  for (const n of ['sam', 'rosa', 'imani', 'noor', 'team']) {
+  for (const n of ['sam', 'mei', 'rosa', 'imani', 'noor', 'team']) {
     tokens[n] = (await app.inject({ method: 'POST', url: '/api/login', payload: { email: `${n}@example.com`, password: DEMO_PASSWORD } })).json().token
   }
 })
@@ -633,4 +633,35 @@ test('the forecast is asked for once an hour, without saying who the client is',
   await look(42.5623, -83.1781)
   assert.deepEqual(asked, ['https://api.weather.gov/points/42.56,-83.18', 'https://api.weather.gov/gridpoints/DTX/1,2/forecast/hourly'])
   await assert.rejects(weatherService('test', (async () => new Response('', { status: 503 })) as unknown as typeof fetch)(42, -83))
+})
+
+test('a visit can be 2, 3 or 4 hours, and a long one leaves time to reach the next', async () => {
+  let b = await start({ hours: 2 })
+  assert.equal(b.totalCents, b.rateCents * 2)
+  await act('sam', b, 'cancel')
+  await fails(400, 'sam', 'POST', '/bookings', { ...ask, cookId: b.cookId, slots: b.offered, hours: 5 })
+  const id = b.cookId, day = addDays(slotDate(localNow('America/New_York')), 3)
+  for (const h of ['09', '13', '17']) db.run('INSERT OR REPLACE INTO date_hours(cook_id,slot,open) VALUES(?,?,1)', id, `${day}T${h}`)
+  b = await start({ slots: [`${day}T09`], hours: 4 })
+  b = await act('rosa', b, 'accept', { slot: `${day}T09` })
+  const page = await ok(null, 'GET', `/cooks/${id}`)
+  assert.ok(!page.open.includes(`${day}T13`) && page.open.includes(`${day}T17`), 'a 4-hour visit at 9 rules out 1 pm')
+  b = await act('rosa', b, 'setHours', { hours: 3 })
+  const after = await ok(null, 'GET', `/cooks/${id}`)
+  assert.ok(after.fits[3].includes(`${day}T13`))
+  await ok('mei', 'POST', '/bookings', { ...ask, cookId: id, slots: [`${day}T13`] }).then(x => act('rosa', x, 'accept', { slot: `${day}T13` }))
+  assert.match(await fails(409, 'sam', 'POST', `/bookings/${b.id}/setHours`, { hours: 4 }), /too soon/)
+  b = await act('sam', b, 'setHours', { hours: 2 })
+  assert.equal(b.agreed.cook, false)
+  assert.match(b.messages.at(-1)!.body, /2 hours, which is \$76/)
+})
+
+test('every meal idea uses one cuisine and fits its visit', () => {
+  for (const x of IDEAS) {
+    const most = LENGTHS.find(l => l.hours === x.hours)!.dishes[1]
+    assert.ok(x.dishes.every(d => d && d.cuisine === x.cuisine), x.key)
+    assert.ok(x.dishes.length <= most && x.dishes.length <= MAX_PICKS, x.key)
+  }
+  assert.equal(new Set(IDEAS.map(x => x.key)).size, IDEAS.length)
+  assert.equal(mealCents(11400, 4, 3), 710)
 })

@@ -1,4 +1,4 @@
-import { KEEP_DAYS, VISIT_HOURS, dollars } from '@cook/shared'
+import { KEEP_DAYS, LENGTHS, VISIT_HOURS, dollars, lengthsText, mealCents } from '@cook/shared'
 import type { CookCard } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -11,7 +11,7 @@ import { useTheme, useWide } from '../lib/theme'
 
 type Point = [title: string, text: string]
 const CLIENT: Point[] = [
-  ['Your evenings back', `The cook spends ${VISIT_HOURS} hours in your kitchen, so you don’t have to. Cooking, packing, labels and cleaning up are all part of the visit.`],
+  ['Your evenings back', `The cook spends ${lengthsText} in your kitchen, so you don’t have to. Cooking, packing, labels and cleaning up are all part of the visit.`],
   ['Food you would make yourself', 'You choose the dishes and buy the ingredients, so you know what is in every meal.'],
   ['Made for the people at your table', 'The cook knows about allergies before agreeing to come, and can make things milder, softer or spicier.'],
   ['Dishes from many kitchens', 'Ask for the food you grew up with, or something you have never cooked.'],
@@ -21,13 +21,12 @@ const CLIENT: Point[] = [
 const COOK: Point[] = [
   ['Your own price and hours', 'You decide what you ask for an hour and which times you open. Take a break whenever you like.'],
   ['The food you love to cook', 'You pick your cuisines and add your own dishes. Nothing is cooked that you didn’t agree to.'],
-  ['One home at a time', `A visit is ${VISIT_HOURS} hours with one menu for one family. There is no dinner rush.`],
+  ['One home at a time', `A visit is ${lengthsText} with one menu for one family. There is no dinner rush.`],
   ['Less to buy and carry', 'The client has the ingredients, pots and pans ready. You bring a small kit.'],
   ['Clients who come back', 'People can book you for regular visits, every week or every two weeks. Your reviews stay on your page.'],
   ['We pay for the check', 'The background check costs you nothing. You pay for your own food safety course, about $15.'],
 ]
-/** Lunch and dinner for as long as the food keeps. */
-const MEALS = KEEP_DAYS * 2
+const MEALS = LENGTHS.find(l => l.hours === VISIT_HOURS)!.meals
 
 export default function Benefits() {
   const wide = useWide(), go = useRouter(), c = useTheme(), { me } = useSession(), [people, setPeople] = useState(4)
@@ -54,7 +53,7 @@ export default function Benefits() {
         <T size="heading">What it could cost for each meal</T>
         <Stack gap={8}><T bold>How many people eat at home?</T>
           <Choices label="How many people eat at home?" options={[1, 2, 3, 4, 5, 6].map(value => ({ value, label: String(value) }))} value={people} onChange={setPeople} /></Stack>
-        <View role="status" style={{ gap: 2 }}><T size="title" role="none">About {dollars(Math.round(total / (people * MEALS) / 10) * 10)} a meal, plus groceries</T>
+        <View role="status" style={{ gap: 2 }}><T size="title" role="none">About {dollars(mealCents(total, people, VISIT_HOURS))} a meal, plus groceries</T>
           <T>{`${people * MEALS} meals from one visit of ${dollars(total)}`}</T></View>
         <T soft size="small" style={{ maxWidth: 680 }}>{`This is an example, not a quote. It uses a cook who asks ${dollars(rate)} an hour, and lunch and dinner for ${KEEP_DAYS} days. A visit costs the same for one person or six, so it works best for a household. It has no service fee in it. You always see the full price before you book.`}</T>
       </Panel> : null}

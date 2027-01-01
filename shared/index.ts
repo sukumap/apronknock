@@ -2,6 +2,8 @@ export { HOME_CREDITS, PHOTO_CREDITS } from './credits.ts'
 export { CUISINES, MENU, menuPhoto } from './menu.ts'
 export type { MenuDish } from './menu.ts'
 import type { MenuDish } from './menu.ts'
+export { IDEAS, ideaOn } from './ideas.ts'
+export type { Idea } from './ideas.ts'
 export * from './costs.ts'
 export * from './payments.ts'
 import type { PayMode, Payment } from './payments.ts'
@@ -18,8 +20,17 @@ export const other = (r: Role): Role => (r === 'client' ? 'cook' : 'client')
 
 /* ---------- business rules that are easy to change ---------- */
 
-/** Length of every visit. */
+/**
+ * How long a visit can be, how many dishes usually fit, and how many meals each person gets from it.
+ * The numbers of dishes and meals are estimates. Ask the first cooks whether they are right.
+ */
+export const LENGTHS: { hours: number; dishes: [least: number, most: number]; meals: number }[] = [
+  { hours: 2, dishes: [2, 3], meals: 2 }, { hours: 3, dishes: [4, 5], meals: 4 }, { hours: 4, dishes: [6, 8], meals: 4 },
+]
+/** The length a request starts with. */
 export const VISIT_HOURS = 3
+/** A cook needs at least this many hours between two visits, to get from one to the other. */
+export const GAP_HOURS = 1
 /** The hours a visit can start, in the cook's local time. */
 export const START_HOURS = [9, 13, 17] as const
 /** How far ahead clients can book. */
@@ -27,7 +38,7 @@ export const DAYS_AHEAD = 14
 /** How many times a client may offer in one request. */
 export const MAX_OFFERS = 3
 /** How many dishes a client may pick before sending a request, and how many one visit can have. */
-export const MAX_PICKS = 6
+export const MAX_PICKS = 8
 export const MAX_DISHES = 12
 /** "Eat by" is this many days after the visit. */
 export const KEEP_DAYS = 2
@@ -97,6 +108,9 @@ export const slotOf = (date: string, hour: number): Slot => `${date}T${pad(hour)
 export const slotDate = (s: Slot) => s.slice(0, 10)
 export const slotHour = (s: Slot) => Number(s.slice(11, 13))
 
+/** Whether two visits are too close together for one cook. */
+export const clash = (a: Slot, aHours: number, b: Slot, bHours: number) => slotDate(a) === slotDate(b) && slotHour(a) < slotHour(b) + bHours + GAP_HOURS && slotHour(b) < slotHour(a) + aHours + GAP_HOURS
+
 /** The current local time in a zone, in a form that sorts together with slots. */
 export function localNow(zone: string, at: Date = new Date()): Slot {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -132,6 +146,10 @@ export const shortSlot = (s: Slot) => `${shortDate(slotDate(s))}, ${hourName(slo
 export const eatBy = (s: Slot) => addDays(slotDate(s), KEEP_DAYS)
 export const dollars = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
 
+/** What one meal costs when everyone eats from the visit, rounded to ten cents. Groceries come on top. */
+export const mealCents = (totalCents: number, people: number, hours: number) => Math.round(totalCents / (Math.max(1, people) * (LENGTHS.find(l => l.hours === hours)?.meals ?? 4)) / 10) * 10
+export const lengthsText = `${LENGTHS.slice(0, -1).map(l => l.hours).join(', ')} or ${LENGTHS.at(-1)!.hours} hours`
+
 /* ---------- what the API returns ---------- */
 
 /** `photo` is the id of a picture served at /api/photos/:id. */
@@ -153,7 +171,7 @@ export interface CookCard {
 /** Null until the first review. Only clients whose visit is finished can review a cook. */
 export interface Rating { stars: number; count: number }
 export interface Review { stars: number; body: string; by: string; at: string }
-export interface CookPage extends CookCard { /** Taking a break. Nobody can send a new request. */ paused: boolean; zone: string; dates: string[]; open: Slot[]; menu: MenuDish[]; reviews: Review[] }
+export interface CookPage extends CookCard { /** Taking a break. Nobody can send a new request. */ paused: boolean; zone: string; dates: string[]; open: Slot[]; /** The open times that leave room for a visit of each length. */ fits: Record<number, Slot[]>; menu: MenuDish[]; reviews: Review[] }
 
 export type CheckStatus = 'none' | 'ordered' | 'clear' | 'review' | 'notice_sent' | 'rejected'
 export interface Screening {
@@ -188,7 +206,7 @@ export interface Item { id: number; kind: 'ingredient' | 'utensil'; name: string
 export interface Message { id: number; by: Role | null; body: string; at: string }
 export interface BookingSummary {
   id: number; status: BookingStatus; with: string; slot: Slot | null; offered: Slot[]; counter: Slot | null
-  city: string; state: string; unread: number; turn: Turn | null
+  hours: number; city: string; state: string; unread: number; turn: Turn | null
   /** How many weeks lie between regular visits, when this is one of them. */
   every: number | null
 }
@@ -197,7 +215,7 @@ export interface Regular { every: number; status: 'asked' | 'on'; slot: Slot; ne
 export interface Booking extends BookingSummary {
   role: Role; clientName: string; cookName: string; cookId: number
   people: number; allergens: string[]; avoid: string; hasAllergy: boolean
-  rateCents: number; hours: number; zone: string
+  rateCents: number; zone: string
   /** Only sent to the cook once the visit is booked. */
   street: string | null; entryNotes: string | null
   dishes: BookingDish[]; items: Item[]; agreed: Record<Role, boolean>

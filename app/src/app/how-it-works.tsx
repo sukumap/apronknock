@@ -1,4 +1,4 @@
-import { KEEP_DAYS, MAX_OFFERS, MAX_PICKS, VISIT_HOURS } from '@cook/shared'
+import { KEEP_DAYS, MAX_OFFERS, MAX_PICKS, lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { Image, View } from 'react-native'
 import type { ImageSourcePropType } from 'react-native'
@@ -12,7 +12,7 @@ const CLIENT: [title: string, text: string, photo: ImageSourcePropType, alt: str
   ['Agree the plan together', 'The cook chooses one of your times and agrees to the dishes. You can message each other to change dishes or servings until it is right.', require('../../assets/dishes/noodles.jpg'), 'Shrimp noodles'],
   ['Settle who brings what', 'The app makes a list from the dishes. You have the ingredients, pots and pans ready at home. The cook brings a small kit. You can move any item to the other person if you both agree.', require('../../assets/dishes/paneer.jpg'), 'Spinach paneer'],
   ['Book the visit', 'Choose how to pay and book. The cook sees your street address only now. You are charged after the visit.', require('../../assets/dishes/enchiladas.jpg'), 'Chicken enchiladas'],
-  ['Come home to dinner', `The cook spends ${VISIT_HOURS} hours in your kitchen, packs and labels the food, puts it in your fridge and cleans up. Eat it within ${KEEP_DAYS} days, then leave a review.`, require('../../assets/dishes/jollof.jpg'), 'Jollof rice'],
+  ['Come home to dinner', `The cook spends ${lengthsText} in your kitchen, packs and labels the food, puts it in your fridge and cleans up. Eat it within ${KEEP_DAYS} days, then leave a review.`, require('../../assets/dishes/jollof.jpg'), 'Jollof rice'],
 ]
 const COOK: [string, string][] = [
   ['Make your profile', 'Choose the cuisines you are comfortable cooking, set your hourly price and add photos of your own dishes.'],

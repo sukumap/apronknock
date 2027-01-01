@@ -1,6 +1,6 @@
-import { DAYS_AHEAD, addDays, localNow, longSlot, shortSlot, slotDate, slotHour, slotOf } from '@cook/shared'
+import { DAYS_AHEAD, addDays, clash, localNow, longSlot, shortSlot, slotDate, slotHour, slotOf } from '@cook/shared'
 import type { PayMode, Regular, Slot } from '@cook/shared'
-import { cookPage, takenSlots } from './cooks.ts'
+import { cookPage, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
 import { savePayment } from './payments.ts'
@@ -54,7 +54,7 @@ export function topUp(db: Db, payMode: PayMode, only?: number) {
         if (slot > today) {
           const from = db.get(`SELECT * FROM bookings WHERE (series_id=? OR id=?) AND status IN ('booked','completed') ORDER BY slot DESC LIMIT 1`, s.id, s.base_id) ?? first
           const cook = cookPage(db, s.cook_id), closed = db.get('SELECT 1 FROM date_hours WHERE cook_id=? AND slot=? AND open=0', s.cook_id, slot)
-          if (cook && !cook.paused && !closed && !takenSlots(db, s.cook_id).includes(slot)) copyVisit(db, s, from, slot, payMode)
+          if (cook && !cook.paused && !closed && !takenVisits(db, s.cook_id).some(t => clash(slot, from.hours, t.slot, t.hours))) copyVisit(db, s, from, slot, payMode)
           else { say(db, from.id, `There is no regular visit on ${longSlot(slot, from.hours)}, because the cook isn’t free.`); alertOther(db, from.id, 'cook', 'regularSkipped', shortSlot(slot)) }
         }
         db.run('UPDATE series SET slot=? WHERE id=?', slot, s.id)

@@ -1,4 +1,4 @@
-import { ALLERGENS, MAX_OFFERS, MAX_PICKS, VISIT_HOURS, awayText, dollars, longDate, longSlot, shortDate, slotOf } from '@cook/shared'
+import { ALLERGENS, IDEAS, LENGTHS, MAX_OFFERS, MAX_PICKS, VISIT_HOURS, awayText, dollars, ideaOn, longDate, longSlot, mealCents, shortDate, slotOf } from '@cook/shared'
 import type { Booking, CookPage, Me, Talk } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -15,8 +15,8 @@ import { useAction, useLoad } from '../lib/hooks'
 import { useSession } from '../lib/session'
 import { useWide } from '../lib/theme'
 
-/** What a client starts with when booking the same cook again. */
-export interface Again { people: number; dishes: string[] }
+/** What a client starts with when booking the same cook again, or coming from a meal idea. */
+export interface Again { people?: number; hours?: number; dishes: string[] }
 interface Props { k: CookPage; load(): unknown; again?: Again; /** The cook looks at their own page. Nothing can be sent. */ preview?: boolean }
 /** A cook's page as clients see it. */
 export function CookView({ k, load, again, preview }: Props) {
@@ -25,12 +25,13 @@ export function CookView({ k, load, again, preview }: Props) {
   const [none, setNone] = useState(saved?.noAllergies ?? false), [allergens, setAllergens] = useState<string[]>(saved?.allergens ?? []), [avoid, setAvoid] = useState(saved?.avoid ?? '')
   const [right, setRight] = useState(!saved), [remember, setRemember] = useState(false)
   const [allDays, setAllDays] = useState(false), [allReviews, setAllReviews] = useState(false), [wanted, setWanted] = useState<string[]>(again?.dishes ?? [])
-  const chosen = picks.filter(s => k.open.includes(s)), count = Number(people), answered = none || allergens.length > 0 || avoid.trim() !== ''
+  const [hours, setHours] = useState(again?.hours ?? VISIT_HOURS), open = k.fits[hours] ?? k.open, length = LENGTHS.find(l => l.hours === hours)!, ideas = IDEAS.flatMap(x => { const keys = ideaOn(k.menu, x); return keys ? [{ ...x, keys }] : [] })
+  const chosen = picks.filter(s => open.includes(s)), count = Number(people), answered = none || allergens.length > 0 || avoid.trim() !== ''
   const dishes = k.menu.filter(d => wanted.includes(d.key))
   const pick = (s: string) => setPicks(chosen.includes(s) ? chosen.filter(x => x !== s) : chosen.length < MAX_OFFERS ? [...chosen, s] : chosen)
   const send = async () => {
     let made: Booking | undefined
-    const ok = await a.run(async () => { made = await api<Booking>('POST', '/bookings', { cookId: k.id, slots: chosen, people: count, noAllergies: none, allergens, avoid, message, dishes: dishes.map(d => d.key), remember }); if (remember) setMe(await api<Me>('GET', '/me')) })
+    const ok = await a.run(async () => { made = await api<Booking>('POST', '/bookings', { cookId: k.id, slots: chosen, people: count, hours, noAllergies: none, allergens, avoid, message, dishes: dishes.map(d => d.key), remember }); if (remember) setMe(await api<Me>('GET', '/me')) })
     if (ok && made) go.replace({ pathname: '/visits/[id]', params: { id: made.id } }); else void load()
   }
   const far = !preview && k.radius > 0 && k.miles !== null && k.miles > k.radius
@@ -52,6 +53,7 @@ export function CookView({ k, load, again, preview }: Props) {
           </Panel>
           <T size="heading">Menu</T>
           <T soft>{client ? `Tap up to ${MAX_PICKS} dishes you would like. ${k.name} has to agree to each one, and you can change them later.` : `Dishes ${k.name} can cook at your home.`}</T>
+          {ideas.length ? <Stack gap={5}><T bold>Start with a set</T><Row>{ideas.map(x => { const { keys } = x, on = keys.length === wanted.length && keys.every(d => wanted.includes(d)); return <Button small key={x.key} label={x.name} on={on} onPress={() => { setWanted(on ? [] : keys); if (!on) setHours(x.hours) }} /> })}</Row></Stack> : null}
           <Menu dishes={k.menu} verb="Pick" own={`${k.name}’s own dishes`} picked={dishes.map(d => d.key)} disabled={() => dishes.length >= MAX_PICKS} onPress={d => setWanted(l => (l.includes(d.key) ? l.filter(x => x !== d.key) : [...l, d.key]))} />
           {k.reviews.length ? <Stack>
             <T size="heading">Reviews</T>
@@ -60,14 +62,20 @@ export function CookView({ k, load, again, preview }: Props) {
           </Stack> : null}
         </Stack>
         <Stack gap={18} style={wide ? { flex: 1 } : undefined}>
+          {k.paused || far ? null : <Stack gap={8}>
+            <T size="heading">How long should the visit be?</T>
+            <Choices label="Length of the visit" value={hours} onChange={setHours} options={LENGTHS.map(l => ({ value: l.hours, label: `${l.hours} hours, ${dollars(k.rateCents * l.hours)}` }))} />
+            <T soft>{`Usually enough for ${length.dishes[0]} to ${length.dishes[1]} dishes. ${k.name} tells you if yours need more time.`}</T>
+            {dishes.length > length.dishes[1] ? <T bold>{`${dishes.length} dishes may be a lot for ${hours} hours.`}</T> : null}
+          </Stack>}
           {k.paused ? <Panel><T bold>{k.name} is taking a break</T><T>They aren’t taking new requests right now.{me?.client ? ' Save them as a favorite to find them again.' : ''}</T></Panel> : <Stack gap={8}>
             <T size="heading">Which times suit you?</T>
-            <T soft>Tap up to {MAX_OFFERS} open times. {k.name} will choose one. Each visit is {VISIT_HOURS} hours.</T>
-            {k.open.length ? <SlotGrid rows={k.dates.slice(0, allDays ? undefined : 7).map(d => ({ key: d, label: shortDate(d) }))} cell={(d, h) => {
+            <T soft>Tap up to {MAX_OFFERS} open times. {k.name} will choose one.</T>
+            {open.length ? <SlotGrid rows={k.dates.slice(0, allDays ? undefined : 7).map(d => ({ key: d, label: shortDate(d) }))} cell={(d, h) => {
               const s = slotOf(d, h), on = chosen.includes(s)
-              return k.open.includes(s) ? <SlotButton on={on} label={on ? 'Chosen' : 'Open'} hint={longSlot(s)} disabled={!on && chosen.length === MAX_OFFERS} onPress={() => pick(s)} /> : <NoSlot hint="Not open" />
+              return open.includes(s) ? <SlotButton on={on} label={on ? 'Chosen' : 'Open'} hint={longSlot(s, hours)} disabled={!on && chosen.length === MAX_OFFERS} onPress={() => pick(s)} /> : <NoSlot hint="Not open" />
             }} /> : <T>No open times in the next two weeks.</T>}
-            {k.open.length && !allDays ? <Row><Button kind="quiet" label="Show the week after" onPress={() => setAllDays(true)} /></Row> : null}
+            {open.length && !allDays ? <Row><Button kind="quiet" label="Show the week after" onPress={() => setAllDays(true)} /></Row> : null}
           </Stack>}
           {k.paused ? null : far ? <Panel><T bold>You are too far away</T><T>{k.name} travels up to {k.radius} miles, and you are {awayText(k.miles!)}. You can ask if they would make an exception, or look for a cook nearer to you.</T><Row><Button label="Find a cook near you" onPress={() => go.dismissTo('/cooks')} /></Row></Panel> : client ? <>
             {dishes.length ? <Panel><T bold>Dishes you picked</T><T>{dishes.map(d => d.name).join(', ')}</T></Panel> : null}
@@ -85,7 +93,8 @@ export function CookView({ k, load, again, preview }: Props) {
             <Field label={`Message to ${k.name} (optional)`} value={message} onChangeText={setMessage} multiline maxLength={2000} placeholder="Anything the cook should know about the dishes?" />
             <Problem text={a.error} />
             <Stack gap={8}>
-              <T bold>{dollars(k.rateCents * VISIT_HOURS)} for {VISIT_HOURS} hours, plus your groceries</T>
+              <T bold>{dollars(k.rateCents * hours)} for {hours} hours, plus your groceries</T>
+              {count >= 1 && count <= 20 ? <T soft>{`About ${dollars(mealCents(k.rateCents * hours, count, hours))} a meal if ${count === 1 ? 'one person eats' : `${count} people eat`} ${length.meals} times from it. This is an estimate.`}</T> : null}
               <Row><Button kind="main" busy={a.busy} disabled={!!missing || preview} onPress={send} label={preview ? 'Send the request' : missing || `Send ${chosen.length} time${chosen.length > 1 ? 's' : ''} to ${k.name}`} /></Row>
             </Stack>
           </> : me ? null : <Panel><T>Create an account to pick dishes and send your times.</T><Row><Button kind="main" label="Create an account" onPress={() => go.push({ pathname: '/signup', params: { cook: k.id } })} /><Button kind="quiet" label="Sign in" onPress={() => go.push('/login')} /></Row></Panel>}

@@ -1,4 +1,4 @@
-import { CUISINES, DIETS, bookableDates, shortDate } from '@cook/shared'
+import { CUISINES, DIETS, IDEAS, bookableDates, shortDate } from '@cook/shared'
 import type { CookCard } from '@cook/shared'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
@@ -25,7 +25,7 @@ const useSlow = (v: string) => { const [d, setD] = useState(v); useEffect(() => 
 
 export default function Cooks() {
   const { me } = useSession(), go = useRouter(), wide = useWide(700)
-  const [q, setQ] = useState(''), [state, setState] = useState<string | null>(null), [date, setDate] = useState(''), { cuisine: first } = useLocalSearchParams<{ cuisine?: string }>(), [cuisine, setCuisine] = useState(first ?? ''), [sort, setSort] = useState<Sort | null>(null), [typed, setZip] = useState<string | null>(null), [diets, setDiets] = useState<string[]>([]), [mine, setMine] = useState(false)
+  const [q, setQ] = useState(''), [state, setState] = useState<string | null>(null), [date, setDate] = useState(''), { cuisine: first, idea: wanted } = useLocalSearchParams<{ cuisine?: string; idea?: string }>(), idea = IDEAS.find(x => x.key === wanted), [cuisine, setCuisine] = useState(idea?.cuisine ?? first ?? ''), [sort, setSort] = useState<Sort | null>(null), [typed, setZip] = useState<string | null>(null), [diets, setDiets] = useState<string[]>([]), [mine, setMine] = useState(false)
   const place = state ?? me?.client?.state ?? '', dates = useMemo(() => bookableDates(Intl.DateTimeFormat().resolvedOptions().timeZone), [])
   const zip = typed ?? me?.client?.zip ?? '', near = isZip(zip) ? zip : '', order = near ? sort ?? 'near' : sort === 'near' ? 'rating' : sort ?? 'rating'
   const text = useSlow(q.trim())
@@ -35,6 +35,8 @@ export default function Cooks() {
   return (
     <Page title="Find a cook">
       <T size="title">Find a cook who comes to you</T>
+      {idea ? <Panel><T bold>{idea.name}</T><T>{idea.dishes.map(d => d.name).join(', ')}. These cooks make {idea.cuisine} food, and the dishes are picked for you on their page.</T><Row><Button kind="quiet" label="See other meal ideas" onPress={() => go.push('/ideas')} /></Row></Panel>
+        : <Row><Button label="Not sure what to eat? See meal ideas" onPress={() => go.push('/ideas')} /></Row>}
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <ZipField value={zip} onChange={setZip} />
         {near ? null : <StateField any value={place} onChange={setState} />}
@@ -68,7 +70,7 @@ export default function Cooks() {
         <Choices small label="Show first" value={order} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).filter(x => near || x !== 'near').map(value => ({ value, label: SORTS[value].label }))} />
       </View>
       {favorites.length ? <Row><Button small on={mine} label="Only my favorites" onPress={() => setMine(!mine)} /></Row> : null}
-      {!data ? <Waiting error={error} retry={load} /> : data.length ? <CookList cooks={data} zip={near} />
+      {!data ? <Waiting error={error} retry={load} /> : data.length ? <CookList cooks={data} zip={near} idea={idea && cuisine === idea.cuisine ? idea.key : undefined} />
         : <Panel><T>No cook matches that yet. Try fewer words, another day or diet, or a different place.</T></Panel>}
       {data ? <Panel><T bold>No cook near you?</T><T>Leave your email, and we will write when there are cooks in your area.</T><Row><Button label="Join the waitlist" onPress={() => go.push({ pathname: '/waitlist', params: isState(place) ? { state: place } : {} })} /></Row></Panel> : null}
     </Page>

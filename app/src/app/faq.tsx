@@ -1,4 +1,4 @@
-import { CUISINES, KEEP_DAYS, MAX_OFFERS, VISIT_HOURS } from '@cook/shared'
+import { CUISINES, KEEP_DAYS, MAX_OFFERS, lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -9,7 +9,7 @@ import { useTheme } from '../lib/theme'
 /** Change an answer here when a decision changes. Leave out promises about anything that isn't settled. */
 const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ['Booking a cook', [
-    ['How do I choose a time?', `Offer up to ${MAX_OFFERS} of the cook’s open times. The cook picks one or suggests another. A visit is ${VISIT_HOURS} hours.`],
+    ['How do I choose a time?', `Offer up to ${MAX_OFFERS} of the cook’s open times. The cook picks one or suggests another. A visit is ${lengthsText}, and you choose how long.`],
     ['Which dishes can I ask for?', `Every cook has a menu with photos, made from the cuisines they are comfortable with. There are ${CUISINES.length} cuisines in all, and cooks can add dishes of their own. You can also type in a dish that isn’t on the menu. The cook has to agree to each one.`],
     ['Can I ask a cook something before I book?', 'Yes. Open the cook’s page and choose to ask a question. It is free, and you find the answer under Visits.'],
     ['Can I book the same cook again?', 'Yes. Open a finished visit and choose to book again. It starts with the same dishes and number of people. You can also save a cook as a favorite.'],
@@ -32,7 +32,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
     ['Are cooks insured and licensed?', 'We are still settling the insurance and licence rules for each state. We will put the answer here before we open.'],
   ]],
   ['Paying', [
-    ['What does a visit cost?', `Each cook sets an hourly price, and you see the total for ${VISIT_HOURS} hours before you book. You pay for groceries yourself.`],
+    ['What does a visit cost?', `Each cook sets an hourly price, and you see the total for the length you choose before you book. You pay for groceries yourself.`],
     ['How can I pay?', 'Credit or debit card, Apple Pay, Google Pay, PayPal or a US bank account. The app is in practice mode for now, so no real money moves.'],
     ['When am I charged?', 'After the visit is finished. You choose how to pay when you book. If a payment fails, you can choose another way to pay.'],
   ]],

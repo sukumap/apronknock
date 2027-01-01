@@ -80,6 +80,7 @@ export default function Home() {
       <View style={{ paddingVertical: wide ? 24 : 8, gap: 14 }}>
         <T size="title" aria-level={2}>What do you feel like eating?</T>
         <View role="group" aria-label="Cuisines" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{CUISINES.map(x => <CuisineTile key={x} name={x} size={wide ? 142 : 104} onPress={() => go.push({ pathname: '/cooks', params: { cuisine: x } })} />)}</View>
+        <Row><Button label="See ready-made meal ideas" onPress={() => go.push('/ideas')} /></Row>
       </View>
       <View style={{ paddingVertical: wide ? 34 : 8, gap: 24 }}>
         <T size="title" aria-level={2}>How a visit works</T>

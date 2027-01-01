@@ -5,7 +5,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 /** Checks every kind of page against the WCAG 2.2 AA rules that a program can check, in both color schemes. */
 const PASSWORD = 'try-the-app-2027'
 const PAGES: Record<string, string[]> = {
-  guest: ['/', '/cooks', '/cuisine/mexican', '/city/troy-mi', '/how-it-works', '/benefits', '/faq', '/cook-with-us', '/contact', '/privacy', '/terms', '/credits', '/waitlist', '/login', '/signup', '/forgot', '/reset?token=x'],
+  guest: ['/', '/cooks', '/cuisine/mexican', '/city/troy-mi', '/ideas', '/how-it-works', '/benefits', '/faq', '/cook-with-us', '/contact', '/privacy', '/terms', '/credits', '/waitlist', '/login', '/signup', '/forgot', '/reset?token=x'],
   sam: ['/cooks', '/visits', '/account', '/payments'],
   rosa: ['/visits', '/hours', '/profile', '/approval', '/account', '/preview', '/payments'],
   noor: ['/approval', '/consent'],

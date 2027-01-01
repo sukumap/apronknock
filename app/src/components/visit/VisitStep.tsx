@@ -28,7 +28,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       {b.status === 'completed' ? <ReviewForm key={b.review ? 'done' : 'new'} {...{ b, act, busy }} /> : null}
       {b.status === 'completed' && !cook ? <Row><Button label={`Book ${b.cookName} again`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: b.cookId, again: b.id } })} /></Row> : null}
       <Panel>
-        <Fact name="When">{b.slot ? longSlot(b.slot) : 'Not agreed yet'}</Fact>
+        <Fact name="When">{b.slot ? longSlot(b.slot, b.hours) : 'Not agreed yet'}</Fact>
         <Fact name="Where">{b.street ?? (cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>
         {b.entryNotes ? <Fact name="Getting in">{b.entryNotes}</Fact> : null}
         <Fact name="Dishes"><Stack gap={2}>{b.dishes.length ? b.dishes.map(d => <T bold key={d.id}>{d.name}, {d.servings} servings</T>) : <T bold>None yet</T>}</Stack></Fact>

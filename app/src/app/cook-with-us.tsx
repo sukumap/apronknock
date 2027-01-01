@@ -1,4 +1,4 @@
-import { VISIT_HOURS } from '@cook/shared'
+import { lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { Image, View } from 'react-native'
 import { Page } from '../components/Page'
@@ -8,7 +8,7 @@ import { useWide } from '../lib/theme'
 
 const WHY: [string, string][] = [
   ['You set your price', 'Choose what you ask for an hour. Clients see it before they send a request.'],
-  ['You choose your hours', `Open only the times you want to work. Each visit is ${VISIT_HOURS} hours, and you can take a break whenever you like.`],
+  ['You choose your hours', `Open only the times you want to work. Each visit is ${lengthsText}, and you can take a break whenever you like.`],
   ['You cook what you know', 'Pick the cuisines you are comfortable with and add your own dishes. Nothing is on the menu for a visit until you agree to it.'],
   ['You arrive without groceries', 'The client has the ingredients, pots and pans ready. You bring a small kit: knives, a peeler, a food thermometer and labels.'],
 ]

@@ -1,8 +1,8 @@
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, everyText, localNow, longSlot, other, roadMiles, shortSlot, slotDate, turnOf, visitCosts,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, clash, dollars, everyText, localNow, longSlot, other, roadMiles, shortSlot, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
 import type { Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, VisitCosts } from '@cook/shared'
-import { cookPage, menuOf, openSlots, publicName } from './cooks.ts'
+import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
 import { Oops, must } from './errors.ts'
@@ -54,7 +54,7 @@ function load(db: Db, userId: number, id: number): { b: Row; role: Role } {
 function summary(db: Db, b: Row, role: Role): BookingSummary {
   const n = names(db, b), asked = b.status === 'booked' || b.status === 'completed' ? db.get(`SELECT 1 FROM series WHERE base_id=? AND status='asked'`, b.id) : undefined
   return {
-    id: b.id, status: b.status, with: n[other(role)], slot: b.slot, offered: JSON.parse(b.offered), counter: b.counter, city: b.city, state: b.state,
+    id: b.id, status: b.status, with: n[other(role)], slot: b.slot, offered: JSON.parse(b.offered), counter: b.counter, hours: b.hours, city: b.city, state: b.state,
     unread: db.get('SELECT count(*) n FROM messages WHERE booking_id=? AND id>? AND by_role IS NOT ?', b.id, b[`${role}_read`], role)!.n,
     turn: turnOf({ status: b.status, dishes: dishRows(db, b.id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, move: moveOf(b) }) ?? (asked ? { who: 'cook', text: 'Answer the regular visits', step: 'book' } : null),
     every: db.get(`SELECT every FROM series WHERE id=? AND status='on'`, b.series_id)?.every ?? null,
@@ -72,7 +72,7 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
   const showAddress = role === 'client' || b.status === 'booked'
   return {
     ...summary(db, b, role), role, clientName: n.client, cookName: n.cook, cookId: b.cook_id, people: b.people,
-    allergens: JSON.parse(b.allergens), avoid: b.avoid, hasAllergy: !!b.has_allergy, rateCents: b.rate_cents, hours: b.hours, zone: b.zone,
+    allergens: JSON.parse(b.allergens), avoid: b.avoid, hasAllergy: !!b.has_allergy, rateCents: b.rate_cents, zone: b.zone,
     street: showAddress ? b.street : null, entryNotes: showAddress ? b.entry_notes : null,
     dishes: dishRows(db, id), items: itemRows(db, id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, terms: b.terms,
     checks: JSON.parse(b.checks), review: (db.get('SELECT stars, body FROM reviews WHERE booking_id=?', id) as Booking['review'] | undefined) ?? null,
@@ -80,7 +80,7 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
     totalCents: totalOf(b), payMode, payment: payment && { ...payment, method: role === 'client' ? payment.method : '' },
     messages: db.all('SELECT * FROM messages WHERE booking_id=? ORDER BY id', id).map(m => ({ id: m.id, by: m.by_role, body: m.body, at: `${m.at.replace(' ', 'T')}Z` })),
     move: moveOf(b), regular: regularOf(db, b),
-    alternatives: (role === 'cook' && b.status === 'requested') || canMove(b) ? openSlots(db, b.cook_id, b.zone).filter(s => !(b.status === 'requested' ? JSON.parse(b.offered) : []).includes(s)) : [],
+    alternatives: (role === 'cook' && b.status === 'requested') || canMove(b) ? openSlots(db, b.cook_id, b.zone, b.hours, b.id).filter(s => !(b.status === 'requested' ? JSON.parse(b.offered) : [b.slot]).includes(s)) : [],
   }
 }
 
@@ -100,13 +100,14 @@ export const list = (db: Db, userId: number, role: Role): BookingSummary[] =>
     // New requests first, then the next visit. Past visits start with the latest.
     .sort((a, b) => { const x = OPEN_STATUSES.includes(a.status), y = OPEN_STATUSES.includes(b.status); return Number(y) - Number(x) || (x ? 1 : -1) * (a.slot ?? '').localeCompare(b.slot ?? '') || b.id - a.id })
 
-export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; dishes?: string[]; remember?: boolean }
+export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; hours?: number; dishes?: string[]; remember?: boolean }
 export function request(db: Db, clientId: number, r: NewRequest): number {
   const place = db.get('SELECT * FROM clients WHERE user_id=?', clientId)!, cook = cookPage(db, r.cookId, false, place.zip)
   must(cook && !cook.paused, 'This cook isn’t taking bookings right now.', 404)
   const slots = [...new Set(r.slots)].sort()
   must(slots.length > 0 && slots.length <= MAX_OFFERS, `Choose between one and ${MAX_OFFERS} times.`)
-  must(slots.every(s => cook.open.includes(s)), 'One of those times is no longer open. Choose again.', 409)
+  const hours = r.hours ?? VISIT_HOURS
+  must(slots.every(s => cook.fits[hours]?.includes(s)), 'One of those times is no longer open. Choose again.', 409)
   const allergens = ALLERGENS.filter(a => r.allergens.includes(a))
   must(r.noAllergies !== (allergens.length > 0 || r.avoid.trim() !== ''), 'Tell the cook about allergies, or choose “No allergies”.')
   const wanted = [...new Set(r.dishes ?? [])].map(key => cook.menu.find(d => d.key === key))
@@ -119,7 +120,7 @@ export function request(db: Db, clientId: number, r: NewRequest): number {
   return db.tx(() => {
     const id = db.insert(`INSERT INTO bookings(client_id,cook_id,offered,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,zip)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, clientId, r.cookId, JSON.stringify(slots), cook.zone, r.people, JSON.stringify(allergens), r.avoid.trim(),
-      r.noAllergies ? 0 : 1, cook.rateCents, VISIT_HOURS, place.city, place.state, place.zip)
+      r.noAllergies ? 0 : 1, cook.rateCents, hours, place.city, place.state, place.zip)
     note(db, id, `New request with ${slots.length} time${slots.length > 1 ? 's' : ''} to choose from.`)
     if (wanted.length) {
       const b = db.get('SELECT * FROM bookings WHERE id=?', id)!
@@ -167,15 +168,15 @@ function putDish(db: Db, b: Row, role: Role, d: Pick<MenuDish, 'name'> & Partial
 /** Settles the time and starts planning. */
 function settle(db: Db, b: Row, slot: Slot) {
   must(slot > localNow(b.zone), 'That time has already passed.', 409)
-  must(!db.get(`SELECT 1 FROM bookings WHERE cook_id=? AND slot=? AND status IN ('planning','booked')`, b.cook_id, slot), 'The cook already has a visit at that time.', 409)
+  must(!takenVisits(db, b.cook_id, b.id).some(t => clash(slot, b.hours, t.slot, t.hours)), 'The cook already has a visit at that time.', 409)
   db.run(`UPDATE bookings SET status='planning', slot=?, counter=NULL WHERE id=?`, slot, b.id)
   for (const u of BASE_UTENSILS) addItem(db, b, 'utensil', u.name, u.owner, null, u.touchesFood)
-  note(db, b.id, `Time agreed: ${longSlot(slot)}.`)
+  note(db, b.id, `Time agreed: ${longSlot(slot, b.hours)}.`)
 }
 
 type Args = {
   slot?: Slot; body?: string; dish?: string; stars?: number; method?: number; name?: string; servings?: number; id?: number; ids?: number[]; owner?: Role
-  every?: number; kind?: 'ingredient' | 'utensil'; qty?: string; state?: ItemState; key?: string; on?: boolean; terms?: number
+  hours?: number; every?: number; kind?: 'ingredient' | 'utensil'; qty?: string; state?: ItemState; key?: string; on?: boolean; terms?: number
 }
 interface Rule { who?: Role; in: BookingStatus[]; run(db: Db, b: Row, role: Role, a: Args, userId: number, payMode: PayMode): void }
 
@@ -203,9 +204,9 @@ export const ACTIONS: Record<string, Rule> = {
   } },
   counter: { who: 'cook', in: ['requested'], run(db, b, _r, a) {
     const slot = need(a.slot, 'time')
-    must(openSlots(db, b.cook_id, b.zone).includes(slot), 'Suggest one of your open times.')
+    must(openSlots(db, b.cook_id, b.zone, b.hours, b.id).includes(slot), 'Suggest one of your open times.')
     db.run(`UPDATE bookings SET status='countered', counter=? WHERE id=?`, slot, b.id)
-    note(db, b.id, `${names(db, b).cook} suggests ${longSlot(slot)} instead`)
+    note(db, b.id, `${names(db, b).cook} suggests ${longSlot(slot, b.hours)} instead`)
   } },
   acceptCounter: { who: 'client', in: ['countered'], run(db, b) { settle(db, b, b.counter) } },
   refuseCounter: { who: 'client', in: ['countered'], run(db, b) {
@@ -228,24 +229,36 @@ export const ACTIONS: Record<string, Rule> = {
   move: { in: PLAN, run(db, b, role, a) {
     const slot = need(a.slot, 'time')
     must(canMove(b), 'The visit has already started.', 409)
+    must(slot !== b.slot, 'The visit is already at that time.', 409)
     must(!moveOf(b), 'There is already a new time to answer.', 409)
-    must(openSlots(db, b.cook_id, b.zone).includes(slot), 'Choose one of the cook’s open times.', 409)
+    must(openSlots(db, b.cook_id, b.zone, b.hours, b.id).includes(slot), 'Choose one of the cook’s open times.', 409)
     db.run('UPDATE bookings SET move_slot=?, move_by=? WHERE id=?', slot, role, b.id)
-    note(db, b.id, `${names(db, b)[role]} asks to move the visit to ${longSlot(slot)}`)
+    note(db, b.id, `${names(db, b)[role]} asks to move the visit to ${longSlot(slot, b.hours)}`)
   } },
   acceptMove: { in: PLAN, run(db, b, role) {
     const m = moveOf(b)
     must(m && canMove(b), 'That new time is no longer open.', 409)
     must(m.by !== role, 'The other person has to agree to this one.')
-    must(openSlots(db, b.cook_id, b.zone).includes(m.slot), 'That time was taken in the meantime. Say no to it, then suggest another.', 409)
+    must(openSlots(db, b.cook_id, b.zone, b.hours, b.id).includes(m.slot), 'That time was taken in the meantime. Say no to it, then suggest another.', 409)
     db.run('UPDATE bookings SET slot=?, move_slot=NULL, move_by=NULL WHERE id=?', m.slot, b.id)
-    note(db, b.id, `The visit moved to ${longSlot(m.slot)}.`)
+    note(db, b.id, `The visit moved to ${longSlot(m.slot, b.hours)}.`)
   } },
   /** Says no to a new time, or takes back your own suggestion. */
   refuseMove: { in: PLAN, run(db, b, role) {
     must(b.move_slot, 'There is no new time to answer.', 409)
     db.run('UPDATE bookings SET move_slot=NULL, move_by=NULL WHERE id=?', b.id)
-    note(db, b.id, b.move_by === role ? `${names(db, b)[role]} took back the new time` : `${names(db, b)[role]} can’t make the new time. The visit stays on ${longSlot(b.slot)}.`)
+    note(db, b.id, b.move_by === role ? `${names(db, b)[role]} took back the new time` : `${names(db, b)[role]} can’t make the new time. The visit stays on ${longSlot(b.slot, b.hours)}.`)
+  } },
+
+  /** A longer or shorter visit changes the price, so both agree to the plan again. */
+  setHours: { in: PLAN, run(db, b, role, a) {
+    const hours = need(a.hours, 'length')
+    if (hours === b.hours) return
+    must(b.slot > localNow(b.zone), 'The visit has already started.', 409)
+    must(!takenVisits(db, b.cook_id, b.id).some(t => clash(b.slot, hours, t.slot, t.hours)), 'The cook has another visit too soon after this one.', 409)
+    db.run('UPDATE bookings SET hours=? WHERE id=?', hours, b.id)
+    changed(db, b)
+    note(db, b.id, `${names(db, b)[role]} changed the visit to ${hours} hours, which is ${dollars(b.rate_cents * hours)} for the cook.`)
   } },
 
   /* the conversation */
@@ -350,7 +363,7 @@ export const ACTIONS: Record<string, Rule> = {
     must(c.street && c.city && c.state && c.zip, 'Add your street address in your account so the cook can find you.', 422)
     if (payMode !== 'off') savePayment(db, b, a.method, 'saved')
     db.run(`UPDATE bookings SET status='booked', street=?, entry_notes=?, city=?, state=?, zip=? WHERE id=?`, `${c.street}, ${c.city}, ${c.state} ${c.zip}`, c.entry_notes, c.city, c.state, c.zip, b.id)
-    note(db, b.id, `Booked for ${longSlot(b.slot)}.`)
+    note(db, b.id, `Booked for ${longSlot(b.slot, b.hours)}.`)
   } },
 
   /* regular visits */

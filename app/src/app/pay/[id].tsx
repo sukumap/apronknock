@@ -28,7 +28,7 @@ export default function Pay() {
       {failed ? <T>Your {b.payment!.method} didn’t go through. Choose another way to pay.</T> : null}
       <Panel>
         <Fact name="Cook">{b.with}</Fact>
-        <Fact name="When">{longSlot(b.slot!)}</Fact>
+        <Fact name="When">{longSlot(b.slot!, b.hours)}</Fact>
         <Fact name={`${b.hours} hours`}>{dollars(b.rateCents * b.hours)}</Fact>
         {fee ? <Fact name="Service fee">{dollars(fee)}</Fact> : null}
         <Fact name="Total">{dollars(b.totalCents)}</Fact>

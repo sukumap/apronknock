@@ -45,7 +45,7 @@ function Question({ t }: { t: TalkSummary }) {
 }
 function Line({ b, mine }: { b: BookingSummary; mine: boolean }) {
   const c = useTheme()
-  const when = b.slot ? longSlot(b.slot) : b.counter ? longSlot(b.counter) : `Offered: ${b.offered.map(shortSlot).join('; ')}`
+  const when = b.slot ? longSlot(b.slot, b.hours) : b.counter ? longSlot(b.counter, b.hours) : `Offered: ${b.offered.map(shortSlot).join('; ')}`
   return (
     <Link href={{ pathname: '/visits/[id]', params: { id: b.id } }} asChild>
       <Pressable role="link" style={{ borderBottomWidth: 1.5, borderColor: c.line, paddingVertical: 15, gap: 4 }}>

@@ -1,4 +1,4 @@
-import { CHECK_VALID_DAYS, MENU, MILE_TENTHS, START_HOURS, addDays, bookableDates, localNow, slotDate, slotHour, slotOf, weekday } from '@cook/shared'
+import { CHECK_VALID_DAYS, LENGTHS, MENU, MILE_TENTHS, START_HOURS, VISIT_HOURS, addDays, bookableDates, clash, localNow, slotDate, slotHour, slotOf, weekday } from '@cook/shared'
 import type { CookCard, CookPage, CookProfile, Dish, MenuDish, Rating, Review, Screening, Slot } from '@cook/shared'
 import type { Db, Row } from './db.ts'
 import { milesBetween } from './places.ts'
@@ -55,15 +55,19 @@ export function cookProfile(db: Db, id: number): CookProfile {
 }
 
 /** Every open slot in the booking window. One-off changes win over the usual week, and agreed visits are taken. */
-export function openSlots(db: Db, cookId: number, zone: string): Slot[] {
+export function openSlots(db: Db, cookId: number, zone: string, hours = VISIT_HOURS, except = 0): Slot[] {
   const usual = new Set(db.all('SELECT weekday, hour FROM weekly_hours WHERE cook_id=?', cookId).map(r => `${r.weekday}-${r.hour}`))
   const change = new Map(db.all('SELECT slot, open FROM date_hours WHERE cook_id=?', cookId).map(r => [r.slot, !!r.open]))
-  const taken = new Set(takenSlots(db, cookId))
+  const taken = takenVisits(db, cookId, except)
   return bookableDates(zone).flatMap(d => START_HOURS.map(h => slotOf(d, h)))
-    .filter(s => !taken.has(s) && (change.get(s) ?? usual.has(`${weekday(slotDate(s))}-${slotHour(s)}`)))
+    .filter(s => !taken.some(t => clash(s, hours, t.slot, t.hours)) && (change.get(s) ?? usual.has(`${weekday(slotDate(s))}-${slotHour(s)}`)))
 }
 export const takenSlots = (db: Db, cookId: number): Slot[] =>
   db.all(`SELECT slot FROM bookings WHERE cook_id=? AND status IN ('planning','booked')`, cookId).map(r => r.slot)
+
+/** Visits with an agreed time. `except` leaves one out, so it can move to a time that overlaps its old one. */
+export const takenVisits = (db: Db, cookId: number, except = 0) =>
+  db.all(`SELECT slot, hours FROM bookings WHERE cook_id=? AND id<>? AND status IN ('planning','booked')`, cookId, except) as { slot: Slot; hours: number }[]
 
 /** What clients see. Null when the cook is not approved, so nothing leaks before screening is complete. `preview` is for the cook only. */
 export function cookPage(db: Db, id: number, preview = false, zip = ''): CookPage | null {
@@ -79,7 +83,7 @@ export function cookPage(db: Db, id: number, preview = false, zip = ''): CookPag
     years: c.years, travel: c.travel, sample: [...menu].sort((a, b) => Number(!a.photo) - Number(!b.photo)).slice(0, 3), dishCount: menu.length, rating: ratingOf(db, id),
     menu, reviews: reviewsOf(db, id), nextOpen: open[0] ?? null, checkedOn: s.checkDate, foodCertificate: true,
     radius: c.radius, miles: zip ? milesBetween(c.zip, zip) : null,
-    zone: c.zone, dates: bookableDates(c.zone), open,
+    zone: c.zone, dates: bookableDates(c.zone), open, fits: Object.fromEntries(LENGTHS.map(l => [l.hours, c.paused ? [] : openSlots(db, id, c.zone, l.hours)])),
   }
 }
 
@@ -98,5 +102,5 @@ export function findCooks(db: Db, f: { q?: string; cuisine?: string; state?: str
       const text = [c.name, ...c.cuisines, ...c.diets, c.city, c.travel, ...c.menu.map(d => d.name)].join(' ').toLowerCase()
       return words.every(w => text.includes(w))
     })
-    .map(({ zone: _z, dates: _d, open: _o, paused: _p, menu: _m, reviews: _r, ...card }) => card)
+    .map(({ zone: _z, dates: _d, open: _o, fits: _f, paused: _p, menu: _m, reviews: _r, ...card }) => card)
 }

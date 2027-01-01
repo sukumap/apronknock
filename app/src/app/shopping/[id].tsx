@@ -15,7 +15,7 @@ export default function Shopping() {
   if (!b) return <Page title="Shopping list" role={['client', 'cook']} narrow><Waiting error={error} retry={load} /></Page>
   const line = (i: { name: string; qty: string }) => (i.qty ? `${i.name}, ${i.qty}` : i.name)
   const pick = (kind: string) => b.items.filter(i => i.kind === kind && i.owner === b.role).map(line), buy = pick('ingredient'), ready = pick('utensil')
-  const title = `Shopping list for ${b.slot ? longSlot(b.slot) : 'your visit'}`
+  const title = `Shopping list for ${b.slot ? longSlot(b.slot, b.hours) : 'your visit'}`
   const groups: [string, string[]][] = [['To buy', buy], ['To have ready', ready]]
   const text = [title, `Dishes: ${b.dishes.map(d => `${d.name} (${d.servings} servings)`).join(', ') || 'none yet'}`, `Avoid: ${[...b.allergens, b.avoid].filter(Boolean).join(', ') || 'nothing'}`,
     ...groups.filter(([, l]) => l.length).map(([h, l]) => `${h}:\n${l.map(x => `- ${x}`).join('\n')}`), `From ${APP_NAME}`].join('\n\n')
@@ -28,7 +28,7 @@ export default function Shopping() {
     <Page title="Shopping list" role={['client', 'cook']} narrow>
       <Row><Button kind="quiet" label="Back to the visit" onPress={() => go.dismissTo({ pathname: '/visits/[id]', params: { id } })} /></Row>
       <T size="title">Shopping list</T>
-      {b.slot ? <T>{longSlot(b.slot)}</T> : null}
+      {b.slot ? <T>{longSlot(b.slot, b.hours)}</T> : null}
       <T soft>{b.dishes.map(d => `${d.name}, ${d.servings} servings`).join('; ')}</T>
       {b.hasAllergy ? <T bold>Avoid: {[...b.allergens, b.avoid].filter(Boolean).join(', ')}. Check every label.</T> : null}
       <Row>

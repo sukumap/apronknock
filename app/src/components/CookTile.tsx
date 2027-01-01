@@ -11,7 +11,7 @@ import { RatingLine } from './Stars'
 import { Button, Card, Row, T } from './ui'
 
 /** One cook in a list, with a few of their dishes. */
-export function CookTile({ k, style, zip }: { k: CookCard; zip?: string; style?: StyleProp<ViewStyle> }) {
+export function CookTile({ k, style, zip, idea }: { k: CookCard; zip?: string; idea?: string; style?: StyleProp<ViewStyle> }) {
   const go = useRouter()
   return (
     <Card role="listitem" style={[{ padding: 0, overflow: 'hidden', gap: 0 }, style]}>
@@ -23,7 +23,7 @@ export function CookTile({ k, style, zip }: { k: CookCard; zip?: string; style?:
         <T soft>{k.sample.map(d => d.name).join(', ')}{k.dishCount > k.sample.length ? ` and ${k.dishCount - k.sample.length} more` : ''}</T>
         {k.diets.length ? <T soft size="small">Says they cook: {k.diets.join(', ').toLowerCase()}</T> : null}
         <T soft size="small">{k.nextOpen ? `Next free: ${shortSlot(k.nextOpen)}` : 'No free times in the next two weeks'}</T>
-        <Row style={{ marginTop: 'auto', paddingTop: 4 }}><Button kind="main" label={`See ${k.name}’s menu`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: k.id, ...(zip ? { zip } : {}) } })} /><Heart cookId={k.id} name={k.name} /></Row>
+        <Row style={{ marginTop: 'auto', paddingTop: 4 }}><Button kind="main" label={`See ${k.name}’s menu`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: k.id, ...(zip ? { zip } : {}), ...(idea ? { idea } : {}) } })} /><Heart cookId={k.id} name={k.name} /></Row>
       </View>
     </Card>
   )

@@ -1,4 +1,4 @@
-import { APP_NAME, CUISINES, MENU, citySlug, dollars, slug } from '@cook/shared'
+import { APP_NAME, CUISINES, IDEAS, MENU, citySlug, dollars, slug } from '@cook/shared'
 import type { CookCard } from '@cook/shared'
 import { cookPage, findCooks } from './cooks.ts'
 import type { Db } from './db.ts'
@@ -7,6 +7,7 @@ interface Card { title: string; text: string; image: string; alt: string }
 const HOME: Card = { title: `${APP_NAME}: a cook who comes to your home`, text: 'Book a cook who comes to your home, cooks the dishes you agreed on, and leaves them in your fridge for the next two days.', image: '/share.jpg', alt: 'Home-cooked dishes' }
 const PAGES: Record<string, Partial<Card>> = {
   '/cooks': { title: `Find a cook | ${APP_NAME}`, text: `Cooks for ${CUISINES.length} cuisines who come to your home. See their menus, prices and reviews.` },
+  '/ideas': { title: `Meal ideas | ${APP_NAME}`, text: `${IDEAS.length} sets of dishes that go together and keep for two days, such as “${IDEAS[0]!.name}”.` },
   '/how-it-works': { title: `How it works | ${APP_NAME}` },
   '/benefits': { title: `Benefits for clients and cooks | ${APP_NAME}`, text: 'Home-cooked food without the work for you. Your own price and hours for the cook.' },
   '/faq': { title: `Questions and answers | ${APP_NAME}`, text: 'Booking, food, safety and paying, answered.' },

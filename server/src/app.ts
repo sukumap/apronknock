@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, LENGTHS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
 import { act, cancelAll, costs, list, request, view } from './bookings.ts'
@@ -298,7 +298,7 @@ export async function buildApp(db: Db, o: Options = {}) {
 
   /* ---------- visits ---------- */
   app.get('/api/bookings', async q => { const u = user(q, 'client', 'cook'); topUp(db, payMode); return list(db, u.id, u.role) })
-  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' } }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
+  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' }, hours: oneOf(LENGTHS.map(l => l.hours)) }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
     const u = user(q, 'client')
     const id = request(db, u.id, q.body as NewRequest)
     mail()
@@ -308,7 +308,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.get('/api/bookings/:id/costs', { schema: { params } }, async q => costs(db, user(q, 'cook').id, idOf(q), o.forecast))
   const owner = oneOf(['client', 'cook'])
   app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
-    ...body({ slot, body: str(2000), dish: str(40), stars: int(1, 5), method: { type: 'integer' }, name: str(80), servings: int(1, 60), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
+    ...body({ slot, body: str(2000), dish: str(40), stars: int(1, 5), method: { type: 'integer' }, name: str(80), servings: int(1, 60), hours: oneOf(LENGTHS.map(l => l.hours)), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
       kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, terms: { type: 'integer' }, every: oneOf([1, 2]) }, []).schema } },
   async q => {
     const u = user(q, 'client', 'cook')

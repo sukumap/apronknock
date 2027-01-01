@@ -36,7 +36,7 @@ function Nav({ bottom }: { bottom?: boolean }) {
   )
 }
 
-const FOOT: { href: Href; label: string }[] = [{ href: '/how-it-works', label: 'How it works' }, { href: '/benefits', label: 'Benefits' }, { href: '/faq', label: 'Questions and answers' }, { href: '/cook-with-us', label: 'Cook with us' }, { href: '/contact', label: 'Contact' }, { href: '/privacy', label: 'Privacy' }, { href: '/terms', label: 'Terms' }, { href: '/credits', label: 'Photo credits' }]
+const FOOT: { href: Href; label: string }[] = [{ href: '/ideas', label: 'Meal ideas' }, { href: '/how-it-works', label: 'How it works' }, { href: '/benefits', label: 'Benefits' }, { href: '/faq', label: 'Questions and answers' }, { href: '/cook-with-us', label: 'Cook with us' }, { href: '/contact', label: 'Contact' }, { href: '/privacy', label: 'Privacy' }, { href: '/terms', label: 'Terms' }, { href: '/credits', label: 'Photo credits' }]
 const Footer = () => {
   const c = useTheme()
   return <View role="contentinfo" style={{ borderTopWidth: 1.5, borderColor: c.line, marginTop: 26, paddingTop: 8, flexDirection: 'row', flexWrap: 'wrap', columnGap: 24 }}>{FOOT.map(l => <Link key={l.label} href={l.href} asChild><Pressable role="link" style={{ minHeight: 44, justifyContent: 'center' }}><T soft size="small" style={{ textDecorationLine: 'underline' }}>{l.label}</T></Pressable></Link>)}</View>
