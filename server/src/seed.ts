@@ -89,6 +89,12 @@ export async function newerSamples(db: Db): Promise<boolean> {
   for (const [n, was, now] of [['imani', ['African'], ['African', 'Caribbean']], ['daniel', ['Korean', 'Vietnamese', 'American'], ['Korean', 'Vietnamese', 'American', 'Japanese']]] as const)
     if (db.run('UPDATE cooks SET cuisines=? WHERE cuisines=? AND user_id=(SELECT id FROM users WHERE email=?)', JSON.stringify(now), JSON.stringify(was), `${n}@example.com`).changes) added = true
   for (const c of COOKS) if (c.diets.length && db.run("UPDATE cooks SET diets=? WHERE diets='[]' AND user_id=(SELECT id FROM users WHERE email=?)", JSON.stringify(c.diets), c.email).changes) added = true
+  for (const n of Object.keys(REVIEWERS)) {
+    const id = has(n)
+    if (id === undefined) continue
+    db.run("UPDATE clients SET zip='48084' WHERE zip='' AND user_id=?", id)
+    db.run("UPDATE bookings SET zip='48084' WHERE zip='' AND client_id=?", id)
+  }
   if (has('jordan')) return added
   const pass = await hashPassword(DEMO_PASSWORD)
   db.tx(() => {
@@ -105,8 +111,8 @@ export async function newerSamples(db: Db): Promise<boolean> {
       const cookId = has(cook)
       if (cookId === undefined) continue
       const k = db.get('SELECT zone, rate_cents FROM cooks WHERE user_id=?', cookId)!, day = addDays(new Date().toISOString().slice(0, 10), -ago), slot = `${day}T13`
-      const visit = db.insert(`INSERT INTO bookings(client_id,cook_id,status,offered,slot,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,client_ok,cook_ok,created_at)
-        VALUES(?,?,'completed',?,?,?,2,'[]','',0,?,?,'Troy','MI',1,1,?)`, has(client)!, cookId, JSON.stringify([slot]), slot, k.zone, k.rate_cents, VISIT_HOURS, `${addDays(day, -4)} 15:00:00`)
+      const visit = db.insert(`INSERT INTO bookings(client_id,cook_id,status,offered,slot,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,client_ok,cook_ok,created_at,zip)
+        VALUES(?,?,'completed',?,?,?,2,'[]','',0,?,?,'Troy','MI',1,1,?,'48084')`, has(client)!, cookId, JSON.stringify([slot]), slot, k.zone, k.rate_cents, VISIT_HOURS, `${addDays(day, -4)} 15:00:00`)
       if (cook === 'elena') db.run("INSERT INTO booking_dishes(booking_id,menu,name,servings,by_role,agreed) VALUES(?,'lasagna','Lasagna',4,'client',1)", visit)
       db.run('INSERT INTO reviews(booking_id,cook_id,stars,body,at) VALUES(?,?,?,?,?)', visit, cookId, stars, body, `${addDays(day, 1)} 15:00:00`)
     }

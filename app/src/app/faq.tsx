@@ -1,4 +1,4 @@
-import { CUISINES, KEEP_DAYS, MAX_OFFERS, lengthsText } from '@cook/shared'
+import { CUISINES, KEEP_DAYS, MAX_COOKS, MAX_OFFERS, lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -10,6 +10,8 @@ import { useTheme } from '../lib/theme'
 const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ['Booking a cook', [
     ['How do I choose a time?', `Offer up to ${MAX_OFFERS} of the cook’s open times. The cook picks one or suggests another. A visit is ${lengthsText}, and you choose how long.`],
+    ['Can I ask several cooks at once?', `Yes, up to ${MAX_COOKS}. When you send a request, the app shows other cooks who can make the same dishes at one of your times. The first to accept gets the visit.`],
+    ['How do I find a cook near me?', 'Enter your ZIP code on Find a cook. You see the cooks who travel to you, nearest first.'],
     ['Which dishes can I ask for?', `Every cook has a menu with photos, made from the cuisines they are comfortable with. There are ${CUISINES.length} cuisines in all, and cooks can add dishes of their own. You can also type in a dish that isn’t on the menu. The cook has to agree to each one.`],
     ['Can I ask a cook something before I book?', 'Yes. Open the cook’s page and choose to ask a question. It is free, and you find the answer under Visits.'],
     ['Can I book the same cook again?', 'Yes. Open a finished visit and choose to book again. It starts with the same dishes and number of people. You can also save a cook as a favorite.'],
@@ -33,12 +35,14 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
   ]],
   ['Paying', [
     ['What does a visit cost?', `Each cook sets an hourly price, and you see the total for the length you choose before you book. You pay for groceries yourself.`],
+    ['What does one meal cost?', 'The cook’s page shows an estimate for the number of people and the length you choose. Groceries are not in it.'],
     ['How can I pay?', 'Credit or debit card, Apple Pay, Google Pay, PayPal or a US bank account. The app is in practice mode for now, so no real money moves.'],
     ['When am I charged?', 'After the visit is finished. You choose how to pay when you book. If a payment fails, you can choose another way to pay.'],
   ]],
   ['Cooking with us', [
     ['How do I become a cook?', 'Join as a cook, fill in your profile, and follow the steps on the Approval page.'],
     ['Who pays for the checks?', 'We pay for the background check. You pay for your own food safety course, which costs about $15.'],
+    ['What would I keep from a visit?', 'Before you accept a request, the app estimates what the drive and the self-employment tax cost you, what is left for each hour, and what the weather does to the drive. Only you see it. It is an estimate, not tax advice.'],
     ['Can I take a break?', 'Yes. Choose “Take a break” on your profile. New requests stop until you turn them back on, and visits you already have go ahead.'],
     ['Do I have to cook every dish in my cuisines?', 'No. Clients can ask for any dish in them, but you agree to each dish before a visit is booked.'],
   ]],

@@ -28,6 +28,8 @@ export default function Cooks() {
   const [q, setQ] = useState(''), [state, setState] = useState<string | null>(null), [date, setDate] = useState(''), { cuisine: first, idea: wanted } = useLocalSearchParams<{ cuisine?: string; idea?: string }>(), idea = IDEAS.find(x => x.key === wanted), [cuisine, setCuisine] = useState(idea?.cuisine ?? first ?? ''), [sort, setSort] = useState<Sort | null>(null), [typed, setZip] = useState<string | null>(null), [diets, setDiets] = useState<string[]>([]), [mine, setMine] = useState(false)
   const place = state ?? me?.client?.state ?? '', dates = useMemo(() => bookableDates(Intl.DateTimeFormat().resolvedOptions().timeZone), [])
   const zip = typed ?? me?.client?.zip ?? '', near = isZip(zip) ? zip : '', order = near ? sort ?? 'near' : sort === 'near' ? 'rating' : sort ?? 'rating'
+  // The cuisine someone came for stands first, or it would be out of sight on a phone.
+  const tiles = useMemo(() => { const from = idea?.cuisine ?? first; return from && CUISINES.includes(from) ? [from, ...CUISINES.filter(x => x !== from)] : CUISINES }, [idea, first])
   const text = useSlow(q.trim())
   const { data: all, error, load } = useLoad<CookCard[]>(`/cooks?${new URLSearchParams({ q: text, state: isState(place) ? place : '', zip: near, date, cuisine, diets: diets.join(',') })}`)
   const favorites = me?.client?.favorites ?? [], found = mine && favorites.length ? all?.filter(k => favorites.includes(k.id)) : all, data = found && [...found].sort(SORTS[order].by)
@@ -47,7 +49,7 @@ export default function Cooks() {
       <View style={{ gap: 5 }}>
         <T bold>Cuisine</T>
         <ScrollView horizontal role="group" aria-label="Cuisine" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, padding: 4 }}>
-          {CUISINES.map(x => <CuisineTile key={x} name={x} on={cuisine === x} onPress={() => setCuisine(cuisine === x ? '' : x)} />)}
+          {tiles.map(x => <CuisineTile key={x} name={x} on={cuisine === x} onPress={() => setCuisine(cuisine === x ? '' : x)} />)}
         </ScrollView>
         {cuisine ? <Row><Button kind="quiet" label="Show every cuisine" onPress={() => setCuisine('')} /></Row> : null}
       </View>

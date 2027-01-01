@@ -10,13 +10,13 @@ import { useTheme, useWide } from '../lib/theme'
 /** What a cook has earned and what is coming up. */
 export default function Earnings() {
   const go = useRouter(), c = useTheme(), wide = useWide(700), { data: e, error, load } = useLoad<Data>('/me/earnings')
-  const big = (name: string, cents: number, visits: number) => <Card style={{ flex: wide ? 1 : undefined, gap: 2 }}><T soft>{name}</T><T size="title" role="none">{dollars(cents)}</T><T>{visits} {visits === 1 ? 'visit' : 'visits'}</T></Card>
+  const big = (name: string, cents: number, visits: number) => <Card style={{ flexBasis: wide ? '30%' : name === 'Coming up' ? '100%' : '44%', flexGrow: 1, gap: 2, padding: wide ? 16 : 12 }}><T soft>{name}</T><T size="title" role="none">{dollars(cents)}</T><T>{visits} {visits === 1 ? 'visit' : 'visits'}</T></Card>
   return (
     <Page title="Your earnings" role="cook">
       <T size="title">Your earnings</T>
       {!e ? <Waiting error={error} retry={load} /> : <>
         {e.mode === 'practice' ? <Panel><T bold>Practice mode</T><T>No real money moves yet, so these amounts show what you would have been paid.</T></Panel> : null}
-        <View style={{ flexDirection: wide ? 'row' : 'column', gap: 12 }}>{big('Coming up', e.ahead.cents, e.ahead.visits)}{big('This month', e.month.cents, e.month.visits)}{big('All finished visits', e.all.cents, e.all.visits)}</View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{big('Coming up', e.ahead.cents, e.ahead.visits)}{big('This month', e.month.cents, e.month.visits)}{big('All finished visits', e.all.cents, e.all.visits)}</View>
         {e.waiting ? <T>{dollars(e.waiting)} is for finished visits that aren’t paid yet.</T> : null}
         {e.next ? <Panel><T bold>Your next visit</T><T>{longSlot(e.next.slot, e.next.hours)}, with {e.next.with}. You earn {dollars(e.next.cents)}.</T><Row><Button label="Open the visit" onPress={() => go.push({ pathname: '/visits/[id]', params: { id: e.next!.id } })} /></Row></Panel> : null}
         {e.months.length ? <Stack>

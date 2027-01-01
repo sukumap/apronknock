@@ -21,7 +21,9 @@ Open http://localhost:3000. Every sample account uses the password `try-the-app-
 | `sam@example.com` | A client looking for a cook |
 | `rosa@example.com` | An approved cook |
 | `noor@example.com` | A new cook who still needs approval |
-| `team@example.com` | The team page, where cooks are approved and reports are read |
+| `team@example.com` | The team page, with the numbers, approvals, reports and the waitlist |
+
+Signed-in people skip the home page. Sign out to see it.
 
 To follow one visit from both sides, sign in as Sam in one window and as Rosa in a private window. To start again, stop the server and delete the `data` folder.
 
@@ -42,6 +44,8 @@ If you made your sample accounts with an older version, run `npm run seed` again
 5. The client chooses how to pay and books. Only then does the cook see the street address.
 6. Both tick off their checklists, and the cook finishes the visit. The client is charged, and can review the cook.
 
+A visit is 2, 3 or 4 hours. A request can go to up to three cooks, and the first to accept gets it. After booking, the client can ask for the same visit every week or every two weeks.
+
 Either person can ask to move a visit to another of the cook's open times. It moves when the other agrees.
 
 If anything changes after someone has agreed, both have to agree again.
@@ -53,6 +57,19 @@ Most of the rules (visit length, start times, days ahead, who brings which utens
 ## The menu
 
 Each cook chooses the cuisines they are comfortable with. Clients then see every dish of those cuisines, plus the cook’s own dishes. To add a dish, add a line to `shared/menu.ts`, a photo with the same name in `app/assets/dishes` (JPEG, 4:3), and its credit in `shared/credits.ts`. A test checks that nothing is missing.
+
+Ready-made sets of dishes are in `shared/ideas.ts`. The reheating steps on the storage labels are in `shared/labels.ts`.
+
+## What a visit costs the cook
+
+The cook sees an estimate with each request: the drive, tolls or parking, self-employment tax, and what is left for each hour. The rules are in `shared/costs.ts`.
+
+- **Every January, update the IRS mileage rate there.** It is 76.5 cents a mile for 2027. Each cook can use their own number.
+- Distances go from the middle of one ZIP code to the middle of the other, in a straight line, plus 30% for the roads. The driving time is a guess from that.
+- The weather comes from the US National Weather Service, for about a week ahead. It is free and needs no key. Set `WEATHER=off` to leave it out. This part was tested with made-up forecasts only, so look at a request for tomorrow once and check that the weather shows.
+- The extra driving time in bad weather is a guess, at the top of `trouble` in `server/src/weather.ts`.
+
+ZIP code places are in `server/src/zips.txt`, from the US Census Bureau’s 2022 list (public data), taken from the npm package `us-zips` (MIT licence, © 2021 Blake Knight). ZIP codes that only have PO boxes are missing.
 
 ## Food photos
 
@@ -70,6 +87,8 @@ These need a decision, an account or a lawyer, so they are not in this version:
 - **Background checks.** Order them in the screening company's own dashboard. The team page records only the outcome.
 - **Consent wording.** The text in `app/src/app/consent.tsx` is a draft. A lawyer has to replace it.
 - **Email alerts.** They work in practice mode: the Account page lists what would have been sent. To send them for real, choose an email company, get a domain for the sending address, pass a `mailer` (see `server/src/email.ts`) to the app in `server/src/main.ts`, and set `PUBLIC_URL` to the address of the website so that the links work. US rules for commercial email also need a postal address if you ever send promotions.
+- **A reward for inviting friends.** People have a personal link, and the app counts who joined. There is no reward yet. Decide on one, then say so in `app/src/app/invite.tsx`.
+- **Visit lengths.** How many dishes fit into 2, 3 or 4 hours, and how many meals come out of it, are guesses in `LENGTHS` in `shared/index.ts`. Ask the first cooks.
 - **Phone alerts.** They don't exist yet.
 - **Forgot password.** The steps work in practice mode: on your own computer the page shows the link that would be emailed. A live server never shows the link, so people can't get a new password there until an email company is connected.
 - **Contact address.** The Contact page shows `CONTACT_EMAIL` from `shared/index.ts`. That address only receives mail. Set up sending from it, or replies will come from the personal address of whoever answers.

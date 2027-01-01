@@ -14,7 +14,7 @@ import { Button, Choices, Field, Panel, Problem, Row, Stack, T, Waiting } from '
 import { api } from '../../lib/api'
 import { useAction, useLoad } from '../../lib/hooks'
 import { useTheme, useWide } from '../../lib/theme'
-import { STATUS } from './index'
+import { statusText } from './index'
 
 const STEPS: { value: Step; label: string }[] = [{ value: 'time', label: 'Time' }, { value: 'dishes', label: 'Dishes' }, { value: 'supplies', label: 'Who brings what' }, { value: 'book', label: 'Visit' }]
 
@@ -53,7 +53,7 @@ export default function Visit() {
         </View>
       </View>) : undefined}>
       <Row><Button kind="quiet" label="All visits" onPress={() => go.dismissTo('/visits')} /></Row>
-      <Row style={{ justifyContent: 'space-between' }}><T size="title">Visit with {b.with}</T><T bold>{STATUS[b.status]}</T></Row>
+      <Row style={{ justifyContent: 'space-between' }}><T size="title">Visit with {b.with}</T><T bold>{statusText(b.status, b.role)}</T></Row>
       {error ? <Problem text={error} /> : null}
       {wide ? null : <Choices label="Show" value={side} onChange={setSide} options={[{ value: 'plan', label: 'Plan' }, { value: 'chat', label: unread && side === 'plan' ? `Messages (${unread})` : 'Messages' }]} />}
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: 30, alignItems: wide ? 'flex-start' : 'stretch' }}>
@@ -67,7 +67,7 @@ export default function Visit() {
 /** Cancelling and reporting, kept away from the main steps. */
 function Endings({ b, act, busy }: StepProps) {
   const [open, setOpen] = useState<'' | 'cancel' | 'report'>(''), [text, setText] = useState(''), [sent, setSent] = useState(false)
-  const canCancel = OPEN_STATUSES.includes(b.status)
+  const canCancel = OPEN_STATUSES.includes(b.status) && !(b.role === 'cook' && b.status === 'requested')
   if (open === 'cancel' && canCancel) return <Panel><T bold>Cancel this visit?</T><T>{b.with} will see that it is cancelled. You can’t undo this.</T><Row><Button kind="bad" busy={busy} label="Yes, cancel it" onPress={() => { void act('cancel'); setOpen('') }} /><Button label="Keep the visit" onPress={() => setOpen('')} /></Row></Panel>
   if (open === 'report') return (
     <Panel>

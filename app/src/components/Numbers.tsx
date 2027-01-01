@@ -10,7 +10,7 @@ export function Numbers() {
   const { data: n, error, load } = useLoad<TeamNumbers>('/admin/numbers', 60_000), c = useTheme(), wide = useWide(760)
   if (!n) return <Waiting error={error} retry={load} />
   const share = n.customers ? Math.round(n.repeat / n.customers * 100) : 0, width = wide ? '48%' as const : '100%' as const
-  const box = (name: string, big: string, more: string) => <Card style={{ width: wide ? '31%' : '100%', flexGrow: 1, gap: 2 }}><T soft>{name}</T><T size="title" role="none">{big}</T><T>{more}</T></Card>
+  const box = (name: string, big: string, more: string) => <Card style={{ width: wide ? '31%' : '46%', flexGrow: 1, gap: 2, padding: wide ? 16 : 12 }}><T soft>{name}</T><T size="title" role="none">{big}</T><T>{more}</T></Card>
   const cell = (t: string | number, bold?: boolean, first?: boolean) => <T role={bold ? 'columnheader' : 'cell'} bold={bold} style={{ flex: first ? 1.4 : 1, textAlign: first ? 'left' : 'right' }}>{t}</T>
   return <Stack gap={22}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>

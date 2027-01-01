@@ -18,6 +18,7 @@ const app = await buildApp(db, {
   publicUrl: process.env.PUBLIC_URL || undefined,
   forecast: process.env.WEATHER === 'off' ? undefined : weatherService(process.env.PUBLIC_URL || undefined),
   showResetLink: !production,
+  limitSignIns: Number(process.env.SIGN_IN_LIMIT) || undefined,
   trustProxy: process.env.TRUST_PROXY === '1', log: true,
 })
 const port = Number(process.env.PORT ?? 3000)
