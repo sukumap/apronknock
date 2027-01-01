@@ -1200,6 +1200,41 @@ test('the history says who did what, and nobody can change it', async () => {
   assert.throws(() => db.run("UPDATE team_log SET detail=''"), /can not be changed/)
 })
 
+test('a test site opens only with the access code', async () => {
+  const web = mkdtempSync(join(tmpdir(), 'gate-')), code = 'made up code'
+  writeFileSync(join(web, 'index.html'), '<title>x</title><div id="root"></div>'); writeFileSync(join(web, 'secret.js'), 'inside')
+  const site = await buildApp(db, { web, testCode: code, trustProxy: true })
+  const get = (url: string, cookie = '') => site.inject({ method: 'GET', url, headers: cookie ? { cookie } : {} })
+  const enter = (typed: string, ip = '192.0.2.1') => site.inject({ method: 'POST', url: '/test-access', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'https', 'x-forwarded-for': ip }, payload: new URLSearchParams({ code: typed }).toString() })
+  for (const url of ['/', '/cooks', '/signup', '/secret.js', '/nothing.js', '/sitemap.xml', '/api/cooks', '/api/photos/menu-tacos', '/%61pi/cooks', '/test-access']) assert.equal((await get(url)).statusCode, 403, url)
+  assert.match((await get('/cooks')).body, /Access code/)
+  const signUp = { method: 'POST' as const, url: '/api/signup', payload: { role: 'client', name: 'A Stranger', email: 'stranger@example.com', password: 'long enough 1' } }
+  assert.equal((await site.inject(signUp)).statusCode, 403)
+  assert.equal(db.get("SELECT 1 FROM users WHERE email='stranger@example.com'"), undefined)
+  // Being signed in isn't enough either: everything personal stays shut without the code.
+  const signedIn = (method: Method, url: string, who: string, cookie = '', payload?: object) => site.inject({ method, url, headers: { authorization: `Bearer ${tokens[who]}`, cookie }, ...(payload ? { payload } : {}) })
+  const personal = [['POST', '/api/me/data', 'sam', { password: DEMO_PASSWORD }], ['GET', '/api/me/cook/asks', 'rosa'], ['GET', '/api/admin/feedback', 'team'], ['GET', '/api/bookings', 'sam'], ['GET', '/api/me', 'sam']] as const
+  for (const [method, url, who, payload] of personal) { const r = await signedIn(method, url, who, '', payload); assert.equal(r.statusCode, 403, url); assert.match(r.json().error, /test site/, url) }
+  assert.equal((await get('/api/health')).statusCode, 200, 'the hosting company can still see that it runs')
+  const no = await enter('wrong code 1')
+  assert.equal(no.statusCode, 403); assert.equal(no.headers['set-cookie'], undefined)
+  const yes = await enter(` ${code} `), set = String(yes.headers['set-cookie'])
+  assert.equal(yes.statusCode, 303); assert.match(set, /HttpOnly; SameSite=Lax; Secure/); assert.ok(!set.includes(code))
+  const cookie = set.split(';')[0]!
+  for (const url of ['/', '/secret.js', '/api/cooks']) assert.equal((await get(url, cookie)).statusCode, 200, url)
+  for (const [method, url, who, payload] of personal) assert.equal((await signedIn(method, url, who, cookie, payload)).statusCode, 200, url)
+  assert.equal((await get('/', `${cookie}x`)).statusCode, 403)
+  for (let i = 0; i < 100; i++) await enter('wrong code 2', `198.51.100.${i}`)
+  assert.match((await enter(code, '203.0.113.9')).body, /Too many wrong codes/)
+  await site.close()
+  for (const short of ['', 'short']) {
+    const shut = await buildApp(db, { web, testCode: short })
+    assert.match((await shut.inject({ method: 'GET', url: '/' })).body, /This site is closed/)
+    assert.equal((await shut.inject({ method: 'POST', url: '/test-access', headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: `code=${short}` })).statusCode, 403)
+    await shut.close()
+  }
+})
+
 const cookId = (who: string) => db.get('SELECT id FROM users WHERE email=?', `${who}@example.com`)!.id as number
 /** Every sample cook is free all the time, and signed in. */
 async function allFree() {
