@@ -112,8 +112,18 @@ CREATE TABLE waitlist(
   id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, city TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
 `
 
+const SERIES = `
+CREATE TABLE series(
+  id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  base_id INTEGER NOT NULL REFERENCES bookings(id), every INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'asked' CHECK(status IN ('asked','on','stopped')),
+  slot TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE UNIQUE INDEX one_series_per_pair ON series(client_id, cook_id) WHERE status IN ('asked','on');
+ALTER TABLE bookings ADD COLUMN series_id INTEGER;
+CREATE INDEX bookings_series ON bookings(series_id);
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

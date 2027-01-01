@@ -30,7 +30,7 @@ export default function HoursPage() {
           </Stack>
           <Stack style={wide ? { flex: 1 } : undefined}>
             <T size="heading">The next two weeks</T>
-            <T soft>Change single days here. Your usual week stays the same.</T>
+            <T soft>Change single days here. Your usual week stays the same. Close a time here to skip a regular visit that isn’t booked yet.</T>
             <SlotGrid rows={data.dates.map(d => ({ key: d, label: shortDate(d) }))} cell={(d, h) => {
               const s = slotOf(d, h), on = data.open.includes(s)
               return data.taken.includes(s) ? <NoSlot text="Visit" hint={`${longSlot(s)}: you have a visit`} /> : <SlotButton on={on} label={on ? 'Open' : 'Closed'} hint={longSlot(s)} onPress={() => save('/me/cook/slot', { slot: s, open: !on })} />

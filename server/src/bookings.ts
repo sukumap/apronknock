@@ -1,11 +1,12 @@
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, OPEN_STATUSES, VISIT_HOURS, addDays, localNow, longSlot, other, shortSlot, slotDate, turnOf,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, OPEN_STATUSES, VISIT_HOURS, addDays, everyText, localNow, longSlot, other, shortSlot, slotDate, turnOf,
 } from '@cook/shared'
 import type { Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
 import { Oops, must } from './errors.ts'
+import { regularOf, seriesOf, topUp } from './series.ts'
 import { forgetPayment, paymentDue, paymentOf, savePayment, totalOf } from './payments.ts'
 
 const say = (db: Db, id: number, by: Role | null, body: string) =>
@@ -48,11 +49,12 @@ function load(db: Db, userId: number, id: number): { b: Row; role: Role } {
 }
 
 function summary(db: Db, b: Row, role: Role): BookingSummary {
-  const n = names(db, b)
+  const n = names(db, b), asked = b.status === 'booked' || b.status === 'completed' ? db.get(`SELECT 1 FROM series WHERE base_id=? AND status='asked'`, b.id) : undefined
   return {
     id: b.id, status: b.status, with: n[other(role)], slot: b.slot, offered: JSON.parse(b.offered), counter: b.counter, city: b.city, state: b.state,
     unread: db.get('SELECT count(*) n FROM messages WHERE booking_id=? AND id>? AND by_role IS NOT ?', b.id, b[`${role}_read`], role)!.n,
-    turn: turnOf({ status: b.status, dishes: dishRows(db, b.id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, move: moveOf(b) }),
+    turn: turnOf({ status: b.status, dishes: dishRows(db, b.id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, move: moveOf(b) }) ?? (asked ? { who: 'cook', text: 'Answer the regular visits', step: 'book' } : null),
+    every: db.get(`SELECT every FROM series WHERE id=? AND status='on'`, b.series_id)?.every ?? null,
   }
 }
 const moveOf = (b: Row): Booking['move'] => (b.move_slot && b.move_slot > localNow(b.zone) ? { slot: b.move_slot, by: b.move_by } : null)
@@ -74,14 +76,15 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
     // The cook sees whether the visit is paid, not how.
     totalCents: totalOf(b), payMode, payment: payment && { ...payment, method: role === 'client' ? payment.method : '' },
     messages: db.all('SELECT * FROM messages WHERE booking_id=? ORDER BY id', id).map(m => ({ id: m.id, by: m.by_role, body: m.body, at: `${m.at.replace(' ', 'T')}Z` })),
-    move: moveOf(b),
+    move: moveOf(b), regular: regularOf(db, b),
     alternatives: (role === 'cook' && b.status === 'requested') || canMove(b) ? openSlots(db, b.cook_id, b.zone).filter(s => !(b.status === 'requested' ? JSON.parse(b.offered) : []).includes(s)) : [],
   }
 }
 
 export const list = (db: Db, userId: number, role: Role): BookingSummary[] =>
   db.all(`SELECT * FROM bookings WHERE ${role}_id=? ORDER BY id DESC LIMIT 200`, userId).map(b => summary(db, expire(db, b), role))
-    .sort((a, b) => Number(OPEN_STATUSES.includes(b.status)) - Number(OPEN_STATUSES.includes(a.status)))
+    // New requests first, then the next visit. Past visits start with the latest.
+    .sort((a, b) => { const x = OPEN_STATUSES.includes(a.status), y = OPEN_STATUSES.includes(b.status); return Number(y) - Number(x) || (x ? 1 : -1) * (a.slot ?? '').localeCompare(b.slot ?? '') || b.id - a.id })
 
 export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; dishes?: string[]; remember?: boolean }
 export function request(db: Db, clientId: number, r: NewRequest): number {
@@ -158,7 +161,7 @@ function settle(db: Db, b: Row, slot: Slot) {
 
 type Args = {
   slot?: Slot; body?: string; dish?: string; stars?: number; method?: number; name?: string; servings?: number; id?: number; ids?: number[]; owner?: Role
-  kind?: 'ingredient' | 'utensil'; qty?: string; state?: ItemState; key?: string; on?: boolean; terms?: number
+  every?: number; kind?: 'ingredient' | 'utensil'; qty?: string; state?: ItemState; key?: string; on?: boolean; terms?: number
 }
 interface Rule { who?: Role; in: BookingStatus[]; run(db: Db, b: Row, role: Role, a: Args, userId: number, payMode: PayMode): void }
 
@@ -336,6 +339,28 @@ export const ACTIONS: Record<string, Rule> = {
     note(db, b.id, `Booked for ${longSlot(b.slot)}.`)
   } },
 
+  /* regular visits */
+  regular: { who: 'client', in: ['booked', 'completed'], run(db, b, _r, a) {
+    const every = need(a.every, 'how often')
+    must(!seriesOf(db, b.client_id, b.cook_id), 'You already have regular visits with this cook.', 409)
+    must(cookPage(db, b.cook_id), 'This cook isn’t taking bookings right now.', 409)
+    db.run('INSERT INTO series(client_id,cook_id,base_id,every,slot) VALUES(?,?,?,?,?)', b.client_id, b.cook_id, b.id, every, b.slot)
+    note(db, b.id, `${names(db, b).client} asks for this visit ${everyText(every)}`)
+  } },
+  agreeRegular: { who: 'cook', in: ['booked', 'completed'], run(db, b) {
+    const s = seriesOf(db, b.client_id, b.cook_id)
+    must(s?.status === 'asked', 'There is nothing to answer any more.', 409)
+    db.run(`UPDATE series SET status='on' WHERE id=?`, s.id)
+    note(db, b.id, `${names(db, b).cook} agreed to come ${everyText(s.every)}`)
+  } },
+  /** Takes back or refuses the request, or ends the regular visits. Visits that are already booked stay. */
+  stopRegular: { in: [...PLAN, 'completed'], run(db, b, role) {
+    const s = seriesOf(db, b.client_id, b.cook_id)
+    must(s, 'The regular visits have already stopped.', 409)
+    db.run(`UPDATE series SET status='stopped' WHERE id=?`, s.id)
+    note(db, b.id, s.status === 'asked' ? (role === 'cook' ? `${names(db, b).cook} can’t come ${everyText(s.every)}` : `${names(db, b).client} took back the request for regular visits`) : `${names(db, b)[role]} ended the regular visits. Visits that are already booked stay.`)
+  } },
+
   /* before, during and after the visit */
   itemState: { in: ['booked'], run(db, b, role, a) {
     const i = itemIn(db, b, need(a.id, 'item')), state = need(a.state, 'state')
@@ -384,9 +409,11 @@ export function act(db: Db, userId: number, id: number, action: string, args: Ar
     rule.run(db, b, role, args, userId, payMode)
     alertOther(db, id, role, action, names(db, b)[role])
   })
+  if (action === 'agreeRegular') topUp(db, payMode)
 }
 
 /** Ends everything still open when someone closes their account. */
 export function cancelAll(db: Db, userId: number, role: Role) {
+  db.run(`UPDATE series SET status='stopped' WHERE ${role}_id=?`, userId)
   for (const b of db.all(`SELECT * FROM bookings WHERE ${role}_id=? AND status IN ('requested','countered','planning','booked')`, userId)) ACTIONS.cancel!.run(db, b, role, {}, userId, 'off')
 }

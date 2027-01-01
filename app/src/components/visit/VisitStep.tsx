@@ -5,6 +5,7 @@ import { View } from 'react-native'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
+import { RegularVisits } from './RegularVisits'
 import { ReviewForm } from './ReviewForm'
 import { avoiding } from './types'
 import type { StepProps } from './types'
@@ -40,6 +41,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
         : !agreed ? <Stack gap={8}><T>You can book once you both agree to the list of who brings what.</T><Row><Button label="Open the list" onPress={() => open('supplies')} /></Row></Stack>
         : noAddress ? <Stack gap={8}><T>Add your street address so {b.with} can find you. Only a cook with a booked visit sees it.</T><Row><Button kind="main" label="Add my address" onPress={() => go.push('/account')} /></Row></Stack>
         : <Row><Button kind="main" busy={busy} label={b.payMode === 'off' ? 'Book this visit' : 'Choose how to pay'} onPress={() => { if (b.payMode === 'off') void act('book', { terms: b.terms }); else go.push({ pathname: '/pay/[id]', params: { id: b.id } }) }} /></Row>) : null}
+      {going || b.status === 'completed' ? <RegularVisits {...{ b, act, busy }} /> : null}
       {b.items.some(i => i.owner === b.role && i.kind === 'ingredient') && b.status !== 'completed' ? <Row><Button label="Shopping list to print or send" onPress={() => go.push({ pathname: '/shopping/[id]', params: { id: b.id } })} /></Row> : null}
       <Items title={cook ? 'You bring' : 'You have ready'} items={mine} {...{ b, act, busy }} tick={going} />
       <Items title={cook ? `${b.with} has ready` : `${b.with} brings`} items={theirs} {...{ b, act, busy }} />

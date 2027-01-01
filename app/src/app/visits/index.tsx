@@ -1,4 +1,4 @@
-import { OPEN_STATUSES, longSlot, shortSlot } from '@cook/shared'
+import { OPEN_STATUSES, everyText, longSlot, shortSlot } from '@cook/shared'
 import type { BookingStatus, BookingSummary } from '@cook/shared'
 import { Link, useRouter } from 'expo-router'
 import { Pressable, View } from 'react-native'
@@ -14,7 +14,8 @@ export const STATUS: Record<BookingStatus, string> = {
 export default function Visits() {
   const { me } = useSession(), go = useRouter(), role = me?.role
   const { data, error, load } = useLoad<BookingSummary[]>(role === 'client' || role === 'cook' ? '/bookings' : null, 15_000)
-  const open = data?.filter(b => OPEN_STATUSES.includes(b.status)) ?? [], past = data?.filter(b => !OPEN_STATUSES.includes(b.status)) ?? []
+  const now = (b: BookingSummary) => OPEN_STATUSES.includes(b.status) || (!!role && b.turn?.who === role)
+  const open = data?.filter(now) ?? [], past = data?.filter(b => !now(b)) ?? []
   return (
     <Page title="Visits" role={['client', 'cook']}>
       <T size="title">Your visits</T>
@@ -35,7 +36,7 @@ function Line({ b, mine }: { b: BookingSummary; mine: boolean }) {
       <Pressable role="link" style={{ borderBottomWidth: 1.5, borderColor: c.line, paddingVertical: 15, gap: 4 }}>
         <Row style={{ justifyContent: 'space-between' }}><T size="heading" role="none">{b.with}</T><T bold>{STATUS[b.status]}</T></Row>
         <T>{when}</T>
-        <T soft>{b.city}, {b.state}</T>
+        <T soft>{b.city}, {b.state}{b.every ? `, ${everyText(b.every)}` : ''}</T>
         {mine ? <T bold>Your turn: {b.turn!.text.toLowerCase()}</T> : null}
         {b.unread ? <T bold>{b.unread} new message{b.unread > 1 ? 's' : ''}</T> : null}
       </Pressable>

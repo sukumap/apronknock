@@ -118,8 +118,9 @@ export const WEEKDAYS = DAYS
 export const longDate = (d: string) => `${DAYS[weekday(d)]}, ${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`
 export const shortDate = (d: string) => `${DAYS[weekday(d)]!.slice(0, 3)}, ${MONTHS[Number(d.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(d.slice(8, 10))}`
 export const hourName = (h: number) => (h === 12 ? 'noon' : `${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}`)
-export const hourRange = (h: number) => `${hourName(h)} to ${hourName(h + VISIT_HOURS)}`
-export const longSlot = (s: Slot) => `${longDate(slotDate(s))}, ${hourRange(slotHour(s))}`
+export const hourRange = (h: number, hours = VISIT_HOURS) => `${hourName(h)} to ${hourName(h + hours)}`
+export const longSlot = (s: Slot, hours = VISIT_HOURS) => `${longDate(slotDate(s))}, ${hourRange(slotHour(s), hours)}`
+export const everyText = (weeks: number) => (weeks === 1 ? 'every week' : 'every two weeks')
 export const shortSlot = (s: Slot) => `${shortDate(slotDate(s))}, ${hourName(slotHour(s))}`
 export const eatBy = (s: Slot) => addDays(slotDate(s), KEEP_DAYS)
 export const dollars = (cents: number) => `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}`
@@ -177,7 +178,11 @@ export interface Message { id: number; by: Role | null; body: string; at: string
 export interface BookingSummary {
   id: number; status: BookingStatus; with: string; slot: Slot | null; offered: Slot[]; counter: Slot | null
   city: string; state: string; unread: number; turn: Turn | null
+  /** How many weeks lie between regular visits, when this is one of them. */
+  every: number | null
 }
+/** The same visit every week or two. `asked` until the cook agrees. `slot` is the last date that was looked at. */
+export interface Regular { every: number; status: 'asked' | 'on'; slot: Slot; next: Slot | null }
 export interface Booking extends BookingSummary {
   role: Role; clientName: string; cookName: string; cookId: number
   people: number; allergens: string[]; avoid: string; hasAllergy: boolean
@@ -192,6 +197,7 @@ export interface Booking extends BookingSummary {
   /** What the client pays in total. */
   totalCents: number
   payMode: PayMode; payment: Payment | null
+  regular: Regular | null
   /** A new time someone suggested for a visit that already has one. */
   move: { slot: Slot; by: Role } | null
   /** The cook's open times: for the cook to suggest instead, or for either person to move the visit. */

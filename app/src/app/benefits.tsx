@@ -23,7 +23,7 @@ const COOK: Point[] = [
   ['The food you love to cook', 'You pick your cuisines and add your own dishes. Nothing is cooked that you didn’t agree to.'],
   ['One home at a time', `A visit is ${VISIT_HOURS} hours with one menu for one family. There is no dinner rush.`],
   ['Less to buy and carry', 'The client has the ingredients, pots and pans ready. You bring a small kit.'],
-  ['Clients who come back', 'People can save you as a favorite and book you again. Your reviews stay on your page.'],
+  ['Clients who come back', 'People can book you for regular visits, every week or every two weeks. Your reviews stay on your page.'],
   ['We pay for the check', 'The background check costs you nothing. You pay for your own food safety course, about $15.'],
 ]
 /** Lunch and dinner for as long as the food keeps. */

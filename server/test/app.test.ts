@@ -509,3 +509,32 @@ test('the waitlist keeps one line for each email, and only the team can read it'
   await ok(null, 'POST', '/waitlist/leave', { email: 'ann@example.com' })
   assert.equal((await ok('team', 'GET', '/admin/waitlist')).length, 0)
 })
+
+test('regular visits are booked by themselves once the cook agrees', async () => {
+  let b = await booked()
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/regular`, { every: 1 })
+  b = await act('sam', b, 'regular', { every: 1 })
+  assert.deepEqual([b.regular!.status, b.turn!.who, b.turn!.text], ['asked', 'cook', 'Answer the regular visits'])
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/regular`, { every: 2 })
+  assert.equal((await ok('sam', 'GET', '/bookings')).length, 1, 'nothing is added before the cook agrees')
+  b = await act('rosa', b, 'agreeRegular')
+  const all = (await ok('sam', 'GET', '/bookings')) as Booking[], next = all.find(x => x.slot === `${addDays(slotDate(b.slot!), 7)}${b.slot!.slice(10)}`)!
+  assert.equal(next.status, 'booked'); assert.equal(next.every, 1); assert.equal(next.unread, 0); assert.equal(b.regular!.next, b.slot! > next.slot! ? b.slot : next.slot)
+  const full = (await ok('rosa', 'GET', `/bookings/${next.id}`)) as Booking
+  assert.deepEqual([full.dishes.map(d => [d.name, d.agreed]), full.items.length, full.totalCents, full.payment!.status], [b.dishes.map(d => [d.name, true]), b.items.length, b.totalCents, 'saved'])
+  assert.ok(full.street!.startsWith('100 Sample Street'))
+  assert.equal((await ok('sam', 'GET', '/bookings')).length, all.length, 'looking again adds nothing')
+  // Cancelling one visit keeps the others coming, and removing a dish takes its ingredients along.
+  await act('sam', next, 'dropDish', { id: full.dishes[0]!.id })
+  assert.equal(((await ok('sam', 'GET', `/bookings/${next.id}`)) as Booking).items.filter(i => i.kind === 'ingredient').length, 0)
+  await act('sam', next, 'cancel')
+  assert.equal(((await ok('sam', 'GET', `/bookings/${b.id}`)) as Booking).regular!.status, 'on')
+  b = await act('rosa', b, 'stopRegular')
+  assert.equal(b.regular, null); assert.equal(b.status, 'booked')
+  // A week the cook closed is skipped, and the client hears about it.
+  b = await act('sam', b, 'regular', { every: 1 })
+  db.run('INSERT INTO date_hours VALUES(?,?,0)', b.cookId, next.slot)
+  b = await act('rosa', b, 'agreeRegular')
+  assert.ok(b.messages.some(m => m.body.includes('There is no regular visit')))
+  assert.ok((await ok('sam', 'GET', '/me/emails')).emails.some((m: any) => m.subject.startsWith('There is no regular visit on')))
+})

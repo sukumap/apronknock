@@ -1,0 +1,26 @@
+import { expect, test } from '@playwright/test'
+import { PHONE, as, bookedVisit, button, fits, shot } from './help.ts'
+
+test('a client asks for regular visits and the cook agrees', async ({ browser, request }) => {
+  const v = await bookedVisit(request, 'mei', 'Daniel P.'), client = await as(browser, request, 'mei', PHONE), cook = await as(browser, request, 'daniel')
+  await client.goto(`/visits/${v.id}`)
+  await button(client, 'Make this a regular visit').click()
+  await shot(client, 'regular-ask')
+  await button(client, 'Ask Daniel P.').click()
+  await expect(client.getByText('Nothing more is booked until Daniel P. agrees.')).toBeVisible()
+  await fits(client)
+  await cook.goto('/visits')
+  await cook.getByText('Your turn: answer the regular visits').click()
+  await shot(cook, 'regular-answer')
+  await button(cook, 'Agree to regular visits').click()
+  await expect(cook.getByText(/^Regular visits: every week, on/)).toBeVisible()
+  await cook.goto('/visits')
+  await expect(cook.getByText('Troy, MI, every week').first()).toBeVisible()
+  await shot(cook, 'regular-list')
+  await client.goto('/visits')
+  await client.getByText('Troy, MI, every week').first().click()
+  await expect(client.getByText('The visit is booked')).toBeVisible()
+  await button(client, 'End the regular visits').click()
+  await button(client, 'Yes, end them').click()
+  await expect(button(client, 'Make this a regular visit')).toBeVisible()
+})
