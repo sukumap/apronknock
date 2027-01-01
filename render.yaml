@@ -1,0 +1,25 @@
+# Puts ApronKnock online at https://render.com. README.md, "Putting it online", has the steps.
+# Every push to main updates the website once the checks on GitHub have passed.
+services:
+  - type: web
+    name: apronknock
+    runtime: node
+    region: ohio
+    plan: 0.5c-512mb
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci --include=dev && npm run build:web
+    startCommand: npm run server
+    healthCheckPath: /api/health
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: NODE_VERSION, value: '22' }
+      - { key: EXPO_NO_TELEMETRY, value: '1' }
+      - { key: DATABASE, value: /var/data/app.db }
+      - { key: TRUST_PROXY, value: '1' }
+      # Render asks for this one. Leave it empty until your own domain works, then put in https://apronknock.com
+      - { key: PUBLIC_URL, sync: false }

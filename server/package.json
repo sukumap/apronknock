@@ -7,6 +7,7 @@
     "start": "node --disable-warning=ExperimentalWarning src/main.ts",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
     "seed": "node --disable-warning=ExperimentalWarning src/seed.ts",
+    "restore": "node --disable-warning=ExperimentalWarning src/restore.ts",
     "admin": "node --disable-warning=ExperimentalWarning src/make-admin.ts",
     "typecheck": "tsc -p .",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\""

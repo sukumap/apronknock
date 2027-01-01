@@ -124,6 +124,9 @@ export const shortDate = (d: string) => `${DAYS[weekday(d)]!.slice(0, 3)}, ${MON
 export const hourName = (h: number) => (h === 12 ? 'noon' : `${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}`)
 export const hourRange = (h: number, hours = VISIT_HOURS) => `${hourName(h)} to ${hourName(h + hours)}`
 export const longSlot = (s: Slot, hours = VISIT_HOURS) => `${longDate(slotDate(s))}, ${hourRange(slotHour(s), hours)}`
+/** A name as it stands in a web address. */
+export const slug = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const citySlug = (c: { city: string; state: string }) => slug(`${c.city} ${c.state}`)
 export const everyText = (weeks: number) => (weeks === 1 ? 'every week' : 'every two weeks')
 export const shortSlot = (s: Slot) => `${shortDate(slotDate(s))}, ${hourName(slotHour(s))}`
 export const eatBy = (s: Slot) => addDays(slotDate(s), KEEP_DAYS)

@@ -91,6 +91,27 @@ Run one copy of the server behind HTTPS, with a disk that is backed up:
 
 Create the first team account with `ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run admin`. Never run `npm run seed` there.
 
+### With Render
+
+[Render](https://render.com) runs the server for you. `render.yaml` holds all the settings. The smallest server and a 1 GB disk cost about $7.25 a month (checked on December 31, 2026).
+
+1. Create a Render account, and sign in with GitHub so that Render can see this repository.
+2. Choose New, then Blueprint, and pick `apronknock`. Leave `PUBLIC_URL` empty when it asks, and add a card.
+3. Wait until it says Live. The address ends in `onrender.com`.
+4. Open the service’s Shell and create the team account: `ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a long password' npm run admin`
+5. To use your own domain, add it under Settings, Custom Domains, and copy the records it shows to the place where you bought the domain.
+6. Once the domain opens the website, set `PUBLIC_URL` to `https://apronknock.com` under Environment. Until then, search engines are told to stay away.
+
+Every push to `main` goes live by itself once the checks on GitHub have passed. The website is away for a moment each time, because a server with a disk can’t overlap with its replacement.
+
+Read “Before real people use it” above first. On a live server payments are off, no email is sent, and nobody can replace a forgotten password until those companies are connected.
+
+### Copies of the data
+
+The server makes a complete copy of the database every day in the `backups` folder next to it, and keeps the last 14. To go back to one, run `npm run restore` to see the dates, `npm run restore 2027-01-31` to choose one, and restart the server. What was there before is kept as `before-restore.db`.
+
+These copies are on the same disk. Render also keeps a picture of the whole disk for seven days. Download a copy to another place now and then, and treat it like the addresses and allergies inside it.
+
 The database is SQLite, which suits a first launch on one server. Moving to several servers means moving to PostgreSQL.
 
 For the app stores you need an [Apple developer account](https://developer.apple.com/programs/) and a [Google Play account](https://play.google.com/console/signup). Change the identifiers in `app/app.json`, set `EXPO_PUBLIC_API_URL` to your server's address, and build with [EAS](https://docs.expo.dev/build/introduction/).

@@ -3,7 +3,7 @@ import type { CookCard } from '@cook/shared'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
-import { CookTile } from '../../components/CookTile'
+import { CookList } from '../../components/CookList'
 import { CuisineTile } from '../../components/CuisineTile'
 import { Page } from '../../components/Page'
 import { StateField, isState } from '../../components/StateField'
@@ -68,13 +68,8 @@ export default function Cooks() {
         <Choices small label="Show first" value={order} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).filter(x => near || x !== 'near').map(value => ({ value, label: SORTS[value].label }))} />
       </View>
       {favorites.length ? <Row><Button small on={mine} label="Only my favorites" onPress={() => setMine(!mine)} /></Row> : null}
-      {!data ? <Waiting error={error} retry={load} /> : data.length ? (
-        <View role="list" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 18 }}>
-          {data.map(k => (
-            <CookTile key={k.id} k={k} zip={near} style={{ width: wide ? '48%' : '100%', flexGrow: 1, maxWidth: wide ? '49%' : '100%' }} />
-          ))}
-        </View>
-      ) : <Panel><T>No cook matches that yet. Try fewer words, another day or diet, or a different place.</T></Panel>}
+      {!data ? <Waiting error={error} retry={load} /> : data.length ? <CookList cooks={data} zip={near} />
+        : <Panel><T>No cook matches that yet. Try fewer words, another day or diet, or a different place.</T></Panel>}
       {data ? <Panel><T bold>No cook near you?</T><T>Leave your email, and we will write when there are cooks in your area.</T><Row><Button label="Join the waitlist" onPress={() => go.push({ pathname: '/waitlist', params: isState(place) ? { state: place } : {} })} /></Row></Panel> : null}
     </Page>
   )

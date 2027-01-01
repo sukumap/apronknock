@@ -21,7 +21,7 @@ import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 import { placeOf } from './places.ts'
 import { askReset, finishReset } from './reset.ts'
 import { topUp } from './series.ts'
-import { cardFor, withCard } from './share.ts'
+import { robots, seenAt, sitemap, withText } from './share.ts'
 import type { Forecast } from './weather.ts'
 import { askCook, readTalk, reportTalk, talk, talks, write } from './talks.ts'
 
@@ -85,6 +85,8 @@ export async function buildApp(db: Db, o: Options = {}) {
     return r.code(code).send({ error: code >= 500 ? 'Something went wrong on our side. Try again.' : e.message })
   })
 
+  /** Wrong passwords this hour for each account, wherever they come from. An attacker can use many addresses. */
+  const tries = { hour: 0, wrong: new Map<string, number>() }
   const tokenOf = (q: FastifyRequest) => q.headers.authorization?.replace(/^Bearer /, '') ?? ''
   const user = (q: FastifyRequest, ...roles: AnyRole[]): Row => {
     const u = userFor(db, tokenOf(q))
@@ -119,8 +121,12 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/login', { ...strict, ...body({ email: str(200), password: str(200) }) }, async q => {
     const b = q.body as { email: string; password: string }
+    const key = b.email.trim().toLowerCase(), hour = Math.floor(Date.now() / 3_600_000)
+    if (tries.hour !== hour) { tries.hour = hour; tries.wrong.clear() }
+    must((tries.wrong.get(key) ?? 0) < 30, 'Too many wrong passwords for this account. Try again in an hour.', 429)
     const u = db.get('SELECT * FROM users WHERE email=? AND deleted=0', b.email.trim())
     const ok = await checkPassword(b.password, u?.pass ?? DUMMY_HASH)
+    if (!u || !ok) tries.wrong.set(key, (tries.wrong.get(key) ?? 0) + 1)
     must(u && ok, 'That email and password don’t match.', 401)
     return { token: startSession(db, u.id), me: me(u) }
   })
@@ -358,12 +364,16 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.post('/api/admin/waitlist/:id/remove', { schema: { params } }, async q => { user(q, 'admin'); db.run('DELETE FROM waitlist WHERE id=?', idOf(q)); return { ok: true } })
 
   /* ---------- the website ---------- */
+  const home = o.publicUrl?.replace(/\/$/, '')
+  app.get('/robots.txt', async (_q, r) => r.type('text/plain; charset=utf-8').send(robots(home)))
+  app.get('/sitemap.xml', async (q, r) => r.type('application/xml; charset=utf-8').send(sitemap(db, home ?? `${q.protocol}://${q.host}`)))
   const site = !!o.web && existsSync(o.web)
   if (site) await app.register(fastifyStatic, { root: o.web!, wildcard: false, index: false, setHeaders: (r, path) => { r.header('Cache-Control', /[/\\]_expo[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache') } })
   app.setNotFoundHandler(async (q: FastifyRequest, r: FastifyReply) => {
     if (!site || q.method !== 'GET' || q.url.startsWith('/api') || /\.\w+$/.test(q.url.split('?')[0]!)) return r.code(404).send({ error: 'Not found.' })
-    const path = q.url.split('?')[0]!, base = (o.publicUrl ?? `${q.protocol}://${q.host}`).replace(/\/$/, '')
-    return r.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(withCard(await readFile(join(o.web!, 'index.html'), 'utf8'), cardFor(db, path), base, path))
+    const path = q.url.split('?')[0]!, base = home ?? `${q.protocol}://${q.host}`
+    const seen = seenAt(db, path)
+    return r.code(seen.gone ? 404 : 200).header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(withText(await readFile(join(o.web!, 'index.html'), 'utf8'), seen, base, path))
   })
   return app
 }

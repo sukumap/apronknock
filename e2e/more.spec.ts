@@ -79,3 +79,17 @@ test('a client finds cooks near a ZIP code, and the cook sees what the visit wou
   await expect(cook.getByText('−$6')).toBeVisible()
   await fits(cook); await shot(cook, 'costs-phone')
 })
+
+test('pages for a cuisine and a town have words before the app starts, and the app takes over', async ({ browser, request }) => {
+  expect(await (await request.get('/cuisine/mexican')).text()).toContain('<h1>Mexican cooks who come to your home</h1>')
+  const p = await as(browser, request, null, PHONE)
+  await p.goto('/cuisine/mexican')
+  await expect(button(p, 'Find one near you')).toBeVisible()
+  await expect(p.getByRole('heading', { name: 'Mexican cooks who come to your home' })).toHaveCount(1)
+  await expect(p.getByText('Rosa M.', { exact: true })).toBeVisible()
+  await fits(p); await shot(p, 'cuisine-phone')
+  await p.goto('/city/troy-mi')
+  await expect(p.getByRole('heading', { name: 'Home cooks in Troy, MI' })).toHaveCount(1)
+  await p.goto('/city/nowhere-mi')
+  await expect(p.getByRole('heading', { name: 'No cooks there yet' })).toBeVisible()
+})

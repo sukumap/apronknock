@@ -481,7 +481,7 @@ test('emails go to the other person, without the message text, and not one for e
 
 test('a shared cook page has a photo and a description, and a hidden cook gives nothing away', async () => {
   const web = mkdtempSync(join(tmpdir(), 'web-'))
-  writeFileSync(join(web, 'index.html'), '<head><title>x</title></head>')
+  writeFileSync(join(web, 'index.html'), '<head><title>x</title></head><div id="root"></div>')
   const site = await buildApp(db, { web, publicUrl: 'https://cook.example/' }), id = (await rosa()).id
   const html = async (url: string) => (await site.inject({ method: 'GET', url })).body
   const page = await html(`/cooks/${id}?again=1`)
@@ -491,7 +491,19 @@ test('a shared cook page has a photo and a description, and a hidden cook gives 
   assert.equal((await site.inject({ method: 'GET', url: image })).headers['content-type'], 'image/jpeg')
   db.run('UPDATE cooks SET bio=? WHERE user_id=?', `"><script>$'`, id)
   assert.ok(!(await html(`/cooks/${id}`)).includes('<script>'))
+  assert.ok(!/<script type="application\/ld\+json">[^<]*<(?!\/script>)/.test(await html(`/cooks/${id}`)))
+  // Search engines get the words without running the page.
+  assert.match(page, /<h2>Menu<\/h2>.*enchiladas.*<h2>Reviews/s)
+  assert.match(page, /<link rel="canonical" href="https:\/\/cook\.example\/cooks\/\d+"/)
+  assert.equal(JSON.parse(page.match(/ld\+json">(.*?)<\/script>/)![1]!).provider.name, 'Rosa M.')
+  assert.match(await html('/cuisine/middle-eastern'), /<h1>Middle Eastern cooks who come to your home<\/h1>/)
+  assert.match(await html('/city/troy-mi'), /<h1>Home cooks in Troy, MI<\/h1>.*Rosa M\./s)
+  for (const u of ['/city/nowhere-mi', '/cuisine/none', '/cooks/99999']) assert.equal((await site.inject({ method: 'GET', url: u })).statusCode, 404)
+  assert.match(await html('/sitemap.xml'), new RegExp(`<loc>https://cook.example/cooks/${id}</loc>`))
+  assert.match(await html('/robots.txt'), /Disallow: \/visits[^]*Sitemap: https:\/\/cook\.example\/sitemap\.xml/)
+  assert.match((await app.inject({ method: 'GET', url: '/robots.txt' })).body, /^User-agent: \*\nDisallow: \/\n$/, 'without an address, nothing is listed')
   db.run('UPDATE cooks SET suspended=1 WHERE user_id=?', id)
+  assert.ok(!(await html('/sitemap.xml')).includes(`/cooks/${id}<`))
   assert.ok(!(await html(`/cooks/${id}`)).includes('Rosa'))
   assert.match(await html('/'), /og:image" content="https:\/\/cook\.example\/share\.jpg"/)
   await site.close()
