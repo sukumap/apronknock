@@ -194,8 +194,11 @@ CREATE TABLE tips(
   provider_ref TEXT, tries INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
 `
 
+/** What a person was reminded of once: 1 the cook has a request to answer, 2 the client can review the visit. */
+const NUDGES = `ALTER TABLE bookings ADD COLUMN nudged INTEGER NOT NULL DEFAULT 0;`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

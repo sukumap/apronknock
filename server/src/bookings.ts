@@ -30,15 +30,21 @@ function expire(db: Db, b: Row): Row {
   if (last && last <= now) {
     db.run(`UPDATE bookings SET status='expired' WHERE id=?`, b.id)
     note(db, b.id, 'The visit time passed before it was booked.')
+    const n = names(db, b), asked = b.status === 'requested'
+    alertOther(db, b.id, 'cook', asked ? 'noAnswer' : 'notBooked', n.cook)
+    alertOther(db, b.id, 'client', asked ? 'tooLate' : 'notBooked', n.client)
     return { ...b, status: 'expired' }
   }
   if (b.status === 'booked' && slotDate(localNow(b.zone)) > addDays(slotDate(b.slot), 1)) {
     db.run(`UPDATE bookings SET status='completed', out_at=CASE WHEN in_at IS NULL THEN NULL ELSE coalesce(out_at,?) END WHERE id=?`, nowIso(), b.id)
     paymentDue(db, b.id)
+    alertOther(db, b.id, 'cook', 'complete', names(db, b).cook)
     return { ...b, status: 'completed' }
   }
   return b
 }
+/** Closes what has run out, also when nobody opens it. Without this, a visit the cook forgot to finish would never be charged. */
+export const closeOld = (db: Db) => db.tx(() => { for (const b of db.all(`SELECT * FROM bookings WHERE status IN ('requested','countered','planning','booked')`)) expire(db, b) })
 
 /** A dish keeps every ingredient of its recipe here, also one that was taken off the list, so a warning can't disappear that way. */
 function dishRows(db: Db, id: number): BookingDish[] {

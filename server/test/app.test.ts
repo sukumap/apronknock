@@ -6,6 +6,7 @@ import { beforeEach, test } from 'node:test'
 import { aisleOf, byAisle, LATE_CANCEL_HOURS, lateCents, ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { chargeDue, practice } from '../src/payments.ts'
+import { closeOld } from '../src/bookings.ts'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
 import { sendWaiting } from '../src/email.ts'
@@ -930,4 +931,33 @@ test('one tap marks everything as ready, and keeps the swaps', async () => {
   b = await act('sam', b, 'allReady')
   assert.deepEqual(b.items.filter(i => i.owner === 'client').map(i => i.state), ['swapped', ...mine.slice(1).map(() => 'have')])
   assert.ok(b.items.filter(i => i.owner === 'cook').every(i => i.state === ''))
+})
+
+test('old requests and forgotten visits close by themselves, and people hear about it', async () => {
+  const last = async (who: string) => (await ok(who, 'GET', '/me/notices')).list[0].text
+  let b = await start()
+  db.run("UPDATE bookings SET created_at=datetime('now','-13 hours') WHERE id=?", b.id)
+  remind(db); remind(db)
+  const waits = (await ok('rosa', 'GET', '/me/notices')).list.filter((n: any) => n.text === 'Sam T. is still waiting for your answer')
+  assert.equal(waits.length, 1)
+  db.run('UPDATE bookings SET offered=? WHERE id=?', JSON.stringify(['2026-01-05T09']), b.id)
+  closeOld(db); closeOld(db)
+  assert.equal(db.get('SELECT status FROM bookings WHERE id=?', b.id)!.status, 'expired')
+  assert.match(await last('sam'), /^Rosa M\. didn’t answer your request in time/)
+  assert.match(await last('rosa'), /^The times Sam T\. offered you have passed/)
+  // A booked visit that the cook never finished is closed and charged, even if nobody opens it. The card fails, and the client hears that.
+  b = await booked()
+  db.run('UPDATE payments SET method_id=? WHERE booking_id=?', await wallet('declined'), b.id)
+  db.run('UPDATE bookings SET slot=? WHERE id=?', `${addDays(slotDate(localNow(b.zone)), -3)}T09`, b.id)
+  closeOld(db); await chargeDue(db, practice)
+  assert.equal(db.get('SELECT status FROM payments WHERE booking_id=?', b.id)!.status, 'failed')
+  assert.match(await last('sam'), /^Your payment for the visit with Rosa M\. didn’t go through/)
+})
+
+test('the client is asked for a review once, the evening after', async () => {
+  const b = await booked(), asks = async () => (await ok('sam', 'GET', '/me/notices')).list.filter((n: any) => n.text.startsWith('How was the food')).length, today = slotDate(localNow(b.zone))
+  db.run("UPDATE bookings SET slot=?, status='completed' WHERE id=?", `${addDays(today, -1)}T09`, b.id)
+  remind(db, new Date(`${today}T17:30:00Z`)); assert.equal(await asks(), 0)
+  const evening = new Date(`${today}T23:30:00Z`)
+  remind(db, evening); remind(db, evening); assert.equal(await asks(), 1)
 })

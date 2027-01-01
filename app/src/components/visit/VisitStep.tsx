@@ -6,7 +6,8 @@ import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
 import { LateRule } from '../Late'
-import { calendarFile, saveFile } from '../../lib/files'
+import { printText } from '../../lib/print'
+import { calendarFile, receipt, saveFile } from '../../lib/files'
 import { Arrival } from './Arrival'
 import { TipForm } from './TipForm'
 import { RegularVisits } from './RegularVisits'
@@ -32,6 +33,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       {b.status === 'completed' ? <ReviewForm key={b.review ? 'done' : 'new'} {...{ b, act, busy }} /> : null}
       {b.status === 'completed' ? <TipForm {...{ b, act, busy }} /> : null}
       {b.status === 'completed' && !cook ? <Row><Button label={`Book ${b.cookName} again`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: b.cookId, again: b.id } })} /></Row> : null}
+      {b.status === 'completed' && !cook && b.payment?.status === 'paid' && Platform.OS === 'web' ? <Row><Button label="Print a receipt" onPress={() => printText('Receipt', receipt(b, me?.name ?? ''))} /></Row> : null}
       <Arrival {...{ b, act, busy }} />
       <Panel>
         <Fact name="When">{b.slot ? longSlot(b.slot, b.hours) : 'Not agreed yet'}</Fact>

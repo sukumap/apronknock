@@ -113,6 +113,7 @@ test('the shopping list is ticked off in the store, and a tip comes after the vi
   setHour(v.id, b.zone)
   await finishVisit(request, 'daniel', v.id)
   await p.goto(`/visits/${v.id}`)
+  await expect(button(p, 'Print a receipt')).toBeVisible()
   await button(p, 'Leave Daniel P. a tip').click()
   await fits(p); await shot(p, 'tip')
   await p.getByRole('group', { name: 'Amount' }).getByRole('button').first().click()

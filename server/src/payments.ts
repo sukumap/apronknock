@@ -80,16 +80,18 @@ let running: Promise<void> | null = null
 /** Charges every payment that is due. A second call waits for the first, so nothing is charged twice. */
 export function chargeDue(db: Db, provider: Provider): Promise<void> {
   const next = (running ?? Promise.resolve()).then(async () => {
-    for (const p of db.all(`SELECT p.*, m.ref FROM payments p LEFT JOIN pay_methods m ON m.id=p.method_id WHERE p.status='due'`)) {
+    for (const p of db.all(`SELECT p.*, m.ref, u.name cook FROM payments p LEFT JOIN pay_methods m ON m.id=p.method_id JOIN users u ON u.id=p.cook_id WHERE p.status='due'`)) {
       // If the company can't be reached, the payment stays due and is tried again with the same key.
       const r = p.ref ? await provider.charge(p.ref, p.cents, `visit-${p.booking_id}-${p.tries}`).catch(() => null) : { ok: false as const }
-      if (r) db.run('UPDATE payments SET status=?, provider_ref=?, tries=tries+1, at=CURRENT_TIMESTAMP WHERE booking_id=?', r.ok ? 'paid' : 'failed', r.ok ? r.ref : null, p.booking_id)
+      if (!r) continue
+      db.run('UPDATE payments SET status=?, provider_ref=?, tries=tries+1, at=CURRENT_TIMESTAMP WHERE booking_id=?', r.ok ? 'paid' : 'failed', r.ok ? r.ref : null, p.booking_id)
+      if (!r.ok) alertOther(db, p.booking_id, 'cook', 'payFailed', publicName(p.cook))
     }
-    for (const t of db.all(`SELECT t.*, m.ref, u.name FROM tips t LEFT JOIN pay_methods m ON m.id=t.method_id JOIN users u ON u.id=t.client_id WHERE t.status='due'`)) {
+    for (const t of db.all(`SELECT t.*, m.ref, u.name, k.name cook FROM tips t LEFT JOIN pay_methods m ON m.id=t.method_id JOIN users u ON u.id=t.client_id JOIN users k ON k.id=t.cook_id WHERE t.status='due'`)) {
       const r = t.ref ? await provider.charge(t.ref, t.cents, `tip-${t.booking_id}-${t.tries}`).catch(() => null) : { ok: false as const }
       if (!r) continue
       db.run('UPDATE tips SET status=?, provider_ref=?, tries=tries+1, at=CURRENT_TIMESTAMP WHERE booking_id=?', r.ok ? 'paid' : 'failed', r.ok ? r.ref : null, t.booking_id)
-      if (r.ok) alertOther(db, t.booking_id, 'client', 'tip', publicName(t.name))
+      if (r.ok) alertOther(db, t.booking_id, 'client', 'tip', publicName(t.name)); else alertOther(db, t.booking_id, 'cook', 'tipFailed', publicName(t.cook))
     }
   })
   running = next.catch(() => {})

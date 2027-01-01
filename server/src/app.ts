@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MAX_TIP, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, Notices, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
-import { act, cancelAll, costs, list, request, today, view } from './bookings.ts'
+import { act, cancelAll, closeOld, costs, list, request, today, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
 import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
@@ -346,7 +346,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
   app.post('/api/me/payments/methods/:id/remove', { schema: { params } }, async q => { const u = user(q, 'client'); removeMethod(db, u.id, idOf(q)); return paymentsFor(db, u.id, 'client', payMode) })
   // Visits nobody marked as finished end by themselves, and a payment company can be out of reach for a while.
-  const timer = setInterval(() => { topUp(db, payMode); remind(db); mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
+  const timer = setInterval(() => { closeOld(db); topUp(db, payMode); remind(db); mail(); if (payMode !== 'off') void chargeDue(db, practice).catch(e => app.log.error(e)) }, 60_000)
   timer.unref()
   app.addHook('onClose', async () => clearInterval(timer))
 

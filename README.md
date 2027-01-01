@@ -2,7 +2,7 @@
 
 Busy people book a cook who comes to their home and prepares food that keeps for a day or two. One code base makes the iPhone app, the Android app and the website, and a small server keeps the accounts, visits and messages.
 
-The name ApronKnock is still on trial: apronknock.com was still free on December 31, 2026 but has not been bought, and nobody has searched the US trademark database yet. To change it, edit `APP_NAME` in `shared/index.ts` and `app/app.json`. `com.example.apronknock` is a placeholder. Replace it before the first store upload, because it can never change after that.
+The name ApronKnock is still on trial: apronknock.com belongs to the project since December 31, 2026, but nobody has searched the US trademark database yet. To change it, edit `APP_NAME` in `shared/index.ts` and `app/app.json`. `com.example.apronknock` is a placeholder. Replace it before the first store upload, because it can never change after that.
 
 ## Try it on your computer
 
@@ -44,6 +44,8 @@ If you made your sample accounts with an older version, run `npm run seed` again
 5. The client chooses how to pay and books. Only then does the cook see the street address.
 6. Both tick off their checklists, and the cook finishes the visit. The client is charged, and can review the cook.
 
+A client who cancels a booked visit late pays part of it to the cook, and can leave a tip after a finished visit. A request that nobody answers closes by itself, and both people hear about it.
+
 A visit is 2, 3 or 4 hours. A request can go to up to three cooks, and the first to accept gets it. After booking, the client can ask for the same visit every week or every two weeks.
 
 Either person can ask to move a visit to another of the cook's open times. It moves when the other agrees.
@@ -59,6 +61,8 @@ Most of the rules (visit length, start times, days ahead, who brings which utens
 Each cook chooses the cuisines they are comfortable with. Clients then see every dish of those cuisines, plus the cook’s own dishes. To add a dish, add a line to `shared/menu.ts`, a photo with the same name in `app/assets/dishes` (JPEG, 4:3), and its credit in `shared/credits.ts`. A test checks that nothing is missing.
 
 Ready-made sets of dishes are in `shared/ideas.ts`. The reheating steps on the storage labels are in `shared/labels.ts`.
+
+The shopping list follows the aisles of a store. The words for each aisle are in `shared/aisles.ts`. Sending the list straight to a grocery service needs an agreement with it, so for now people copy it into their store’s app.
 
 ## What a visit costs the cook
 

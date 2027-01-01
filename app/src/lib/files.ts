@@ -1,4 +1,4 @@
-import { longSlot, slotDate, slotHour } from '@cook/shared'
+import { APP_NAME, CONTACT_EMAIL, dollars, longSlot, serviceFee, slotDate, slotHour } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 
 /** Saves a small text file from the website. */
@@ -16,6 +16,12 @@ export function calendarFile(b: Booking, now = new Date()): string {
     `DTSTART:${at(start)}`, `DURATION:PT${b.hours}H`, `SUMMARY:${esc(b.role === 'cook' ? `Cook for ${b.with}` : `${b.with} cooks at your home`)}`, `LOCATION:${esc(b.street ?? `${b.city}, ${b.state}`)}`,
     `DESCRIPTION:${esc(`${longSlot(b.slot!, b.hours)}. ${b.dishes.map(d => d.name).join(', ')}`)}`, 'END:VEVENT', 'END:VCALENDAR']
   return lines.map(l => l.replace(/(.{70})(?=.)/gu, '$1\r\n ')).join('\r\n') + '\r\n'
+}
+/** What the client paid for one visit, as plain text. In practice mode it says so at the top, so nobody takes it for a real one. */
+export function receipt(b: Booking, name: string): string {
+  const cook = b.rateCents * b.hours, fee = serviceFee(cook), tip = b.tip?.status === 'paid' ? b.tip.cents : 0
+  return [...(b.payMode === 'practice' ? ['PRACTICE MODE. This is not a real receipt, and no money was paid.', ''] : []), `${APP_NAME} receipt, visit ${b.id}`, `For: ${name}`, `Cook: ${b.cookName}`, longSlot(b.slot!, b.hours), `Dishes: ${b.dishes.map(d => d.name).join(', ')}`, '',
+    `${b.hours} hours at ${dollars(b.rateCents)}: ${dollars(cook)}`, ...(fee ? [`Service fee: ${dollars(fee)}`] : []), ...(tip ? [`Tip: ${dollars(tip)}`] : []), `Total: ${dollars(cook + fee + tip)}`, `Paid with: ${b.payment!.method}`, '', `Groceries are not included. Questions: ${CONTACT_EMAIL}`].join('\n')
 }
 /** Rows for a spreadsheet. A cell that looks like a formula gets a quote in front, so that it stays text. */
 export const csv = (rows: (string | number)[][]) => '\uFEFF' + rows.map(r => r.map(x => { const s = typeof x === 'string' && /^[=+\-@\t\r]/.test(x) ? `'${x}` : String(x); return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }).join(',')).join('\r\n') + '\r\n'
