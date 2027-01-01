@@ -20,6 +20,7 @@ const app = await buildApp(db, {
   showResetLink: !production,
   // On your own computer the sample team account works without one.
   requireTeamCode: production,
+  testCode: process.env.TEST_SITE === '1' ? (process.env.TEST_CODE ?? '').trim() : undefined,
   limitSignIns: Number(process.env.SIGN_IN_LIMIT) || undefined,
   trustProxy: process.env.TRUST_PROXY === '1', log: true,
 })

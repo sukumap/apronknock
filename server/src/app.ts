@@ -17,6 +17,7 @@ import type { Db, Row } from './db.ts'
 import { sendWaiting } from './email.ts'
 import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
+import { addGate } from './gate.ts'
 import { leave } from './leave.ts'
 import { history, log } from './log.ts'
 import { addMethod, chargeDue, giveBack, paymentsFor, practice, removeMethod, teamPayments, waiveFee } from './payments.ts'
@@ -69,6 +70,8 @@ export interface Options {
   requireTeamCode?: boolean
   /** Where the weather for a visit comes from. Leave out to go without. */
   forecast?: Forecast
+  /** Makes this a test site that opens only with this code. Empty keeps everyone out. Leave out for a website that is open to all. */
+  testCode?: string
   log?: boolean
 }
 
@@ -93,6 +96,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     // Answers can hold addresses and messages, so no browser or proxy keeps a copy.
     if (q.url.startsWith('/api/') && !r.hasHeader('Cache-Control')) r.header('Cache-Control', 'no-store')
   })
+  if (o.testCode !== undefined) await addGate(app, o.testCode)
   app.setErrorHandler((e: Error & { statusCode?: number; validation?: { instancePath: string; params: Record<string, unknown> }[] }, q, r) => {
     if (e.validation) {
       const v = e.validation[0]!

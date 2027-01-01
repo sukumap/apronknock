@@ -126,24 +126,30 @@ Run one copy of the server behind HTTPS, with a disk that is backed up:
 | `PORT` | Defaults to 3000 |
 | `DATABASE` | Path of the database file. Defaults to `data/app.db` |
 | `PUBLIC_URL` | The address of the website, such as `https://example.com`. Links in emails and the pictures in shared links use it |
+| `TEST_SITE=1` | Keeps everyone out who doesn't have the access code. `render.yaml` turns it on |
+| `TEST_CODE` | The access code for a test site, at least 10 characters. Without one, nobody gets in |
 | `TRUST_PROXY=1` | Set this only when a proxy you control is in front |
 
 Create the first team account with `ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run admin`, then sign in and turn on the second sign-in code straight away. Run it again to set a new password, which doesn't remove the code. Never run `npm run seed` there.
 
 ### With Render
 
-[Render](https://render.com) runs the server for you. `render.yaml` holds all the settings. The smallest server and a 1 GB disk cost about $7.25 a month (checked on December 31, 2026).
+[Render](https://render.com) runs the server for you. `render.yaml` holds all the settings. The smallest server and a 1 GB disk cost about $7.25 a month (checked on January 1, 2027).
+
+It starts as a test site: each browser asks once for an access code, and everyone else sees only that question. The phone apps can't enter the code, so test in the phone's browser.
 
 1. Create a Render account, and sign in with GitHub so that Render can see this repository.
-2. Choose New, then Blueprint, and pick `apronknock`. Leave `PUBLIC_URL` empty when it asks, and add a card.
+2. Choose New, then Blueprint, and pick `apronknock`. When it asks for `TEST_CODE`, make up an access code of at least 10 characters, and add a card. To change the code later, edit it under Environment.
 3. Wait until it says Live. The address ends in `onrender.com`.
 4. Open the service’s Shell and create the team account: `ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a long password' npm run admin`. Then sign in and turn on the second sign-in code.
 5. To use your own domain, add it under Settings, Custom Domains, and copy the records it shows to the place where you bought the domain.
-6. Once the domain opens the website, set `PUBLIC_URL` to `https://apronknock.com` under Environment. Until then, search engines are told to stay away.
+6. Once the domain opens the website, add `PUBLIC_URL` with `https://apronknock.com` under Environment. Until then, search engines are told to stay away.
+
+7. To open the website to everyone, set `TEST_SITE` to `'0'` in `render.yaml`. First read “Before real people use it” above, and remove the test accounts.
 
 Every push to `main` goes live by itself once the checks on GitHub have passed. The website is away for a moment each time, because a server with a disk can’t overlap with its replacement.
 
-Read “Before real people use it” above first. On a live server payments are off, no email is sent, and nobody can replace a forgotten password until those companies are connected.
+On a live server payments are off, no email is sent, and nobody can replace a forgotten password until those companies are connected.
 
 ### Copies of the data
 

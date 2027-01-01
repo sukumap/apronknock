@@ -21,5 +21,9 @@ services:
       - { key: EXPO_NO_TELEMETRY, value: '1' }
       - { key: DATABASE, value: /var/data/app.db }
       - { key: TRUST_PROXY, value: '1' }
-      # Render asks for this one. Leave it empty until your own domain works, then put in https://apronknock.com
-      - { key: PUBLIC_URL, sync: false }
+      # Keeps strangers out while testing. Without a code of at least 10 characters nobody gets in.
+      # To open the website to everyone, set TEST_SITE to '0' here. Read "Before real people use it" in README.md first.
+      - { key: TEST_SITE, value: '1' }
+      # Render asks for this one. Never write the code in this file, because the repository is public.
+      - { key: TEST_CODE, sync: false }
+      # PUBLIC_URL is added by hand under Environment once your own domain works.
