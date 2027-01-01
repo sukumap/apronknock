@@ -1,4 +1,4 @@
-import { dollars, shortSlot } from '@cook/shared'
+import { awayText, dollars, shortSlot } from '@cook/shared'
 import type { CookCard, MenuDish } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { View } from 'react-native'
@@ -11,7 +11,7 @@ import { RatingLine } from './Stars'
 import { Button, Card, Row, T } from './ui'
 
 /** One cook in a list, with a few of their dishes. */
-export function CookTile({ k, style }: { k: CookCard; style?: StyleProp<ViewStyle> }) {
+export function CookTile({ k, style, zip }: { k: CookCard; zip?: string; style?: StyleProp<ViewStyle> }) {
   const go = useRouter()
   return (
     <Card role="listitem" style={[{ padding: 0, overflow: 'hidden', gap: 0 }, style]}>
@@ -19,11 +19,11 @@ export function CookTile({ k, style }: { k: CookCard; style?: StyleProp<ViewStyl
       <View style={{ padding: 16, gap: 8, flex: 1 }}>
         <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}><Face id={k.face} name={k.name} /><View style={{ flex: 1 }}><T size="heading">{k.name}</T><RatingLine rating={k.rating} /></View></View>
         <T bold>{dollars(k.rateCents)} an hour</T>
-        <T>{k.cuisines.join(', ')} cooking, {k.city}, {k.state}</T>
+        <T>{k.cuisines.join(', ')} cooking, {k.city}, {k.state}{k.miles === null ? '' : `, ${awayText(k.miles)}`}</T>
         <T soft>{k.sample.map(d => d.name).join(', ')}{k.dishCount > k.sample.length ? ` and ${k.dishCount - k.sample.length} more` : ''}</T>
         {k.diets.length ? <T soft size="small">Says they cook: {k.diets.join(', ').toLowerCase()}</T> : null}
         <T soft size="small">{k.nextOpen ? `Next free: ${shortSlot(k.nextOpen)}` : 'No free times in the next two weeks'}</T>
-        <Row style={{ marginTop: 'auto', paddingTop: 4 }}><Button kind="main" label={`See ${k.name}’s menu`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: k.id } })} /><Heart cookId={k.id} name={k.name} /></Row>
+        <Row style={{ marginTop: 'auto', paddingTop: 4 }}><Button kind="main" label={`See ${k.name}’s menu`} onPress={() => go.push({ pathname: '/cooks/[id]', params: { id: k.id, ...(zip ? { zip } : {}) } })} /><Heart cookId={k.id} name={k.name} /></Row>
       </View>
     </Card>
   )

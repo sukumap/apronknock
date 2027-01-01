@@ -8,6 +8,8 @@ import { savePhoto } from './photos.ts'
 /** Made-up people for trying the app. The password is public, so this refuses to run on a live server. */
 export const DEMO_PASSWORD = 'try-the-app-2027'
 /** The photo is a file in app/assets/dishes. `was` is the name this dish had before the photos were added. */
+/** Where each sample cook starts from, and how many miles they travel. */
+const AREA: Record<string, [zip: string, radius: number]> = { rosa: ['48083', 25], imani: ['48334', 25], wei: ['48375', 20], arjun: ['48187', 30], elena: ['48009', 15], daniel: ['48104', 40] }
 type D = [name: string, ingredients: string[], utensils: string[], photo: string, was?: string]
 const COOKS: { name: string; email: string; city: string; cuisines: string[]; diets: string[]; rate: number; years: number; bio: string; travel: string; hours: string; dishes: D[] }[] = [
   { name: 'Rosa Marín', email: 'rosa@example.com', city: 'Troy', cuisines: ['Mexican', 'Caribbean'], diets: ['Gluten-free'], rate: 38, years: 9, travel: 'Troy, Royal Oak, Birmingham and nearby', hours: '100011010010101001101',
@@ -41,6 +43,7 @@ function addCook(db: Db, pass: string, c: (typeof COOKS)[number]) {
   db.run(`INSERT INTO cooks(user_id,city,state,zone,cuisines,bio,rate_cents,years,travel,cert_issuer,cert_number,cert_expires,cert_verified,interview_passed,consent_name,consent_at,consent_version,check_status,check_date)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?,?,'clear',?)`, id, c.city, 'MI', STATES.MI!, JSON.stringify(c.cuisines), c.bio, c.rate * 100, c.years, c.travel, 'Sample certificate', 'SAMPLE', `${Number(today.slice(0, 4)) + 2}-06-30`, c.name, new Date().toISOString(), 'sample', today)
   db.run('UPDATE cooks SET diets=? WHERE user_id=?', JSON.stringify(c.diets), id)
+  db.run('UPDATE cooks SET zip=?, radius=? WHERE user_id=?', ...AREA[c.email.split('@')[0]!]!, id)
   for (const [n, i, t] of c.dishes) db.run('INSERT INTO dishes(cook_id,name,ingredients,utensils) VALUES(?,?,?,?)', id, n, JSON.stringify(i), JSON.stringify(t))
   ;[...c.hours].forEach((v, i) => { if (v === '1') db.run('INSERT INTO weekly_hours VALUES(?,?,?)', id, i / 3 | 0, [9, 13, 17][i % 3]!) })
 }
@@ -81,6 +84,7 @@ export async function newerSamples(db: Db): Promise<boolean> {
   const has = (n: string) => db.get('SELECT id FROM users WHERE email=?', `${n}@example.com`)?.id as number | undefined
   if (!has('rosa')) return false
   let added = false
+  for (const [n, [zip, radius]] of Object.entries(AREA)) if (db.run("UPDATE cooks SET zip=?, radius=? WHERE zip='' AND user_id=(SELECT id FROM users WHERE email=?)", zip, radius, `${n}@example.com`).changes) added = true
   for (const c of COOKS) if (c.diets.length && db.run("UPDATE cooks SET diets=? WHERE diets='[]' AND user_id=(SELECT id FROM users WHERE email=?)", JSON.stringify(c.diets), c.email).changes) added = true
   if (has('jordan')) return added
   const pass = await hashPassword(DEMO_PASSWORD)
@@ -92,7 +96,7 @@ export async function newerSamples(db: Db): Promise<boolean> {
     }
     for (const [key, name] of Object.entries(REVIEWERS)) {
       const id = db.insert('INSERT INTO users(email,pass,role,name) VALUES(?,?,?,?)', `${key}@example.com`, pass, 'client', name)
-      db.run('INSERT INTO clients(user_id,city,state) VALUES(?,?,?)', id, 'Troy', 'MI')
+      db.run('INSERT INTO clients(user_id,city,state,zip) VALUES(?,?,?,?)', id, 'Troy', 'MI', '48084')
     }
     for (const [cook, client, stars, ago, body] of REVIEWS) {
       const cookId = has(cook)

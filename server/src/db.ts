@@ -142,8 +142,17 @@ CREATE TABLE resets(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL) STRICT;
 `
 
+const PLACES = `
+ALTER TABLE cooks ADD COLUMN zip TEXT NOT NULL DEFAULT '';
+ALTER TABLE cooks ADD COLUMN radius INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE cooks ADD COLUMN mile_tenths INTEGER;
+ALTER TABLE cooks ADD COLUMN extra_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN zip TEXT NOT NULL DEFAULT '';
+UPDATE bookings SET zip=coalesce((SELECT zip FROM clients WHERE user_id=client_id),'');
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

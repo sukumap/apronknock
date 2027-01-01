@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PASSWORD, PHONE, as, bookedVisit, button, fits, shot } from './help.ts'
+import { PASSWORD, PHONE, api, as, bookedVisit, button, fits, shot } from './help.ts'
 
 test('a client asks for regular visits and the cook agrees', async ({ browser, request }) => {
   const v = await bookedVisit(request, 'mei', 'Daniel P.'), client = await as(browser, request, 'mei', PHONE), cook = await as(browser, request, 'daniel')
@@ -57,4 +57,25 @@ test('someone who forgot their password chooses a new one', async ({ browser, re
   await shot(p, 'reset')
   await button(p, 'Save and sign in').click()
   await expect(p.getByText('Find a cook who comes to you')).toBeVisible()
+})
+
+test('a client finds cooks near a ZIP code, and the cook sees what the visit would leave them', async ({ browser, request }) => {
+  const p = await as(browser, request, null, PHONE)
+  await p.goto('/cooks')
+  await p.getByLabel('ZIP code').fill('48084')
+  await expect(p.getByText(/miles away|close to you/).first()).toBeVisible()
+  await expect(button(p, 'Nearest')).toHaveAttribute('aria-pressed', 'true')
+  await fits(p); await shot(p, 'near-phone')
+  await p.getByLabel('ZIP code').fill('10001')
+  await expect(p.getByText('No cook matches that yet.', { exact: false })).toBeVisible()
+  const wei = (await api(request, 'sam', 'get', '/cooks')).find((c: { name: string }) => c.name === 'Wei L.'), page = await api(request, 'sam', 'get', `/cooks/${wei.id}`)
+  const b = await api(request, 'sam', 'post', '/bookings', { cookId: wei.id, slots: [page.open[2]], people: 2, noAllergies: true, allergens: [], avoid: '', message: '', dishes: [] })
+  const cook = await as(browser, request, 'wei', PHONE)
+  await cook.goto(`/visits/${b.id}`)
+  await expect(cook.getByText('Left for you')).toBeVisible()
+  await button(cook, 'How is this worked out?').click()
+  await cook.getByLabel('Tolls, parking', { exact: false }).fill('6')
+  await button(cook, 'Use these numbers').click()
+  await expect(cook.getByText('−$6')).toBeVisible()
+  await fits(cook); await shot(cook, 'costs-phone')
 })

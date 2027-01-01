@@ -1,4 +1,4 @@
-import { CUISINES, DIETS, MENU, STATES, ZONES } from '@cook/shared'
+import { CUISINES, DIETS, MAX_RADIUS, MENU, STATES, ZONES } from '@cook/shared'
 import type { CookProfile, Me } from '@cook/shared'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -7,6 +7,7 @@ import { Face } from '../components/Face'
 import { DishPhoto } from '../components/DishPhoto'
 import { Page } from '../components/Page'
 import { StateField, isState } from '../components/StateField'
+import { ZipField } from '../components/ZipField'
 import { Button, Card, Choices, Field, Panel, Problem, Row, Stack, T } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction } from '../lib/hooks'
@@ -20,15 +21,15 @@ export default function Profile() {
 const split = (t: string) => [...new Set(t.split(/[,\n]/).map(x => x.trim()).filter(Boolean))]
 function Form({ me, cook }: { me: Me; cook: CookProfile }) {
   const { setMe } = useSession(), go = useRouter(), a = useAction(), [face, setFace] = useState(cook.face), [diets, setDiets] = useState(cook.diets), [saved, setSaved] = useState(false)
-  const [f, setF] = useState({ name: me.name, city: cook.city, state: cook.state, zone: cook.zone, cuisine: cook.cuisine, bio: cook.bio, rate: cook.rateCents ? String(cook.rateCents / 100) : '', years: String(cook.years), travel: cook.travel })
+  const [f, setF] = useState({ name: me.name, city: cook.city, state: cook.state, zone: cook.zone, cuisine: cook.cuisine, bio: cook.bio, rate: cook.rateCents ? String(cook.rateCents / 100) : '', years: String(cook.years), travel: cook.travel, zip: cook.zip, radius: cook.radius ? String(cook.radius) : '' })
   const toText = (c: CookProfile) => c.dishes.map(d => ({ key: String(d.id), id: d.id as number | undefined, name: d.name, photo: d.photo, ingredients: d.ingredients.join(', '), utensils: d.utensils.join(', ') }))
   const [cuisines, setCuisines] = useState(cook.cuisines), count = MENU.filter(d => cuisines.includes(d.cuisine)).length
   const [dishes, setDishes] = useState(() => toText(cook))
   const set = (k: keyof typeof f) => (v: string) => { setSaved(false); setF(x => ({ ...x, [k]: v })) }
   const edit = (key: string, more: object) => { setSaved(false); setDishes(l => l.map(d => (d.key === key ? { ...d, ...more } : d))) }
-  const rate = Number(f.rate), good = f.name.trim().length > 1 && f.city.trim().length > 1 && isState(f.state) && rate >= 0 && rate <= 500 && /^\d*$/.test(f.years) && Number(f.years) <= 80 && dishes.every(d => d.name.trim())
+  const rate = Number(f.rate), good = f.name.trim().length > 1 && f.city.trim().length > 1 && isState(f.state) && rate >= 0 && rate <= 500 && /^\d*$/.test(f.years) && Number(f.years) <= 80 && /^(\d{5})?$/.test(f.zip) && /^\d*$/.test(f.radius) && Number(f.radius) <= MAX_RADIUS && dishes.every(d => d.name.trim())
   const save = () => void a.run(async () => {
-    const m = await api<Me>('PUT', '/me/cook', { name: f.name, city: f.city, state: f.state, zone: f.zone, cuisines, cuisine: f.cuisine, bio: f.bio, travel: f.travel, rateCents: Math.round(rate * 100), years: Number(f.years), face, diets,
+    const m = await api<Me>('PUT', '/me/cook', { name: f.name, city: f.city, state: f.state, zone: f.zone, cuisines, cuisine: f.cuisine, bio: f.bio, travel: f.travel, zip: f.zip, radius: Number(f.radius), rateCents: Math.round(rate * 100), years: Number(f.years), face, diets,
       dishes: dishes.map(d => ({ ...(d.id === undefined ? {} : { id: d.id }), name: d.name, photo: d.photo, ingredients: split(d.ingredients), utensils: split(d.utensils) })) })
     setMe(m); setDishes(toText(m.cook!)); setSaved(true)
   })
@@ -64,6 +65,8 @@ function Form({ me, cook }: { me: Me; cook: CookProfile }) {
       <Field label="Another cuisine (optional)" value={f.cuisine} onChangeText={set('cuisine')} placeholder="Peruvian" maxLength={60} />
       <Field label="About your cooking" value={f.bio} onChangeText={set('bio')} multiline maxLength={600} placeholder="Say what you like to cook and what reheats well." />
       <View style={{ flexDirection: 'row', gap: 12 }}><Field label="Dollars an hour" value={f.rate} onChangeText={set('rate')} inputMode="decimal" box={{ flex: 1 }} /><Field label="Years of experience" value={f.years} onChangeText={set('years')} inputMode="numeric" maxLength={2} box={{ flex: 1 }} /></View>
+      <View style={{ flexDirection: 'row', gap: 12 }}><ZipField value={f.zip} onChange={set('zip')} /><Field label="Miles you travel" value={f.radius} onChangeText={set('radius')} inputMode="numeric" maxLength={3} placeholder="25" box={{ flex: 1 }} /></View>
+      <T soft size="small">{/^\d{5}$/.test(f.zip) ? 'Clients search by ZIP code and see cooks nearby first. They see how many miles away you are, not your ZIP code.' : 'Add your ZIP code, or clients who search near them may not find you.'} The most you can say is {MAX_RADIUS} miles.</T>
       <Field label="Where you travel" value={f.travel} onChangeText={set('travel')} placeholder="Troy, Royal Oak and nearby" maxLength={200} />
     </Stack>
     <T size="heading">Your own dishes</T>

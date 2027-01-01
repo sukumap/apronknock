@@ -144,6 +144,7 @@ test('a new cook joins, is approved by the team, and appears to clients', async 
   await cook.getByLabel('Password', { exact: true }).fill('a long password')
   await cook.getByLabel('Town').fill('Livonia')
   await cook.getByLabel('State').fill('mi')
+  await cook.getByLabel('ZIP code').fill('48154')
   await button(cook, 'Create account').click()
   await expect(cook.getByText('Get approved to cook')).toBeVisible()
   await shot(cook, 'approval-dark')

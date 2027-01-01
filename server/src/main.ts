@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { buildApp } from './app.ts'
 import { Db } from './db.ts'
+import { weatherService } from './weather.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const db = new Db(process.env.DATABASE ?? resolve(root, 'data/app.db'))
@@ -12,6 +13,7 @@ const app = await buildApp(db, {
   // Practice payments pretend to charge people, so a live server never uses them.
   practicePayments: !production,
   publicUrl: process.env.PUBLIC_URL,
+  forecast: process.env.WEATHER === 'off' ? undefined : weatherService(process.env.PUBLIC_URL),
   showResetLink: !production,
   trustProxy: process.env.TRUST_PROXY === '1', log: true,
 })

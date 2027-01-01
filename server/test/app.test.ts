@@ -9,6 +9,7 @@ import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
 import { sendWaiting } from '../src/email.ts'
 import { cleanJpeg } from '../src/photos.ts'
+import { weatherFor, weatherService } from '../src/weather.ts'
 import { DEMO_PASSWORD, newerSamples, samplePhotos, seed } from '../src/seed.ts'
 
 let db: Db, app: Awaited<ReturnType<typeof buildApp>>
@@ -205,7 +206,7 @@ test('a new cook is hidden until every approval step is done, in order', async (
   await fails(409, 'noor', 'POST', '/me/cook/consent', { name: 'Noor Haddad', version: 'draft' })
   await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true })
   await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { check: 'ordered' })
-  await ok('noor', 'PUT', '/me/cook', { name: 'Noor Haddad', city: 'Dearborn', state: 'MI', zone: 'America/New_York', cuisines: [], diets: [], face: null, cuisine: 'Lebanese', bio: 'Home cooking.', rateCents: 3500, years: 4, travel: '', dishes: [{ name: 'Lentil soup', ingredients: ['Lentils'], utensils: [] }] })
+  await ok('noor', 'PUT', '/me/cook', { name: 'Noor Haddad', city: 'Dearborn', state: 'MI', zone: 'America/New_York', cuisines: [], diets: [], face: null, cuisine: 'Lebanese', bio: 'Home cooking.', rateCents: 3500, years: 4, travel: '', zip: '48126', radius: 20, dishes: [{ name: 'Lentil soup', ingredients: ['Lentils'], utensils: [] }] })
   await ok('noor', 'PUT', '/me/cook/certificate', { issuer: 'Course', number: '1', expires: '2030-01-01' })
   await ok('team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true, interviewPassed: true })
   await ok('noor', 'POST', '/me/cook/consent', { name: 'Noor Haddad', version: 'draft' })
@@ -238,7 +239,7 @@ test('hidden details such as the location are removed from photos', () => {
 })
 
 test('cooks add, replace and remove dish photos', async () => {
-  const me = await ok('rosa', 'GET', '/me'), { screening: _s, menu: _m, replies: _r, paused: _p, ...cook } = me.cook
+  const me = await ok('rosa', 'GET', '/me'), { screening: _s, menu: _m, replies: _r, paused: _p, mileTenths: _t, extraCents: _x, ...cook } = me.cook
   const save = (dishes: object[]) => ({ ...cook, name: 'Rosa Marín', dishes })
   const add = async () => (await ok('rosa', 'POST', '/me/cook/photo', { data: jpeg([0xdb, 'table']).toString('base64') })).id as string
   const get = async (id: string) => (await app.inject(`/api/photos/${id}`))
@@ -302,7 +303,7 @@ test('a cook’s menu follows the cuisines they chose', async () => {
   let k = await rosa()
   assert.ok(k.menu.some((d: any) => d.key === 'jerk-chicken') && !k.menu.some((d: any) => d.cuisine === 'Italian'))
   assert.equal(new Set(k.menu.map((d: any) => d.name.toLowerCase())).size, k.menu.length, 'the cook’s own version replaces the shared one')
-  const { screening: _s, replies: _r, paused: _p, ...cook } = (await ok('rosa', 'GET', '/me')).cook, save = (more: object) => ({ ...cook, name: 'Rosa Marín', menu: undefined, ...more })
+  const { screening: _s, replies: _r, paused: _p, mileTenths: _t, extraCents: _x, ...cook } = (await ok('rosa', 'GET', '/me')).cook, save = (more: object) => ({ ...cook, name: 'Rosa Marín', menu: undefined, ...more })
   await ok('rosa', 'PUT', '/me/cook', save({ cuisines: ['Italian'] }))
   k = await rosa()
   assert.ok(k.menu.some((d: any) => d.key === 'lasagna') && !k.menu.some((d: any) => d.key === 'jerk-chicken'))
@@ -433,7 +434,7 @@ test('a cook sees their own page before it is listed, and saves replies', async 
 })
 
 test('a cook’s own picture is kept and can’t be taken by someone else', async () => {
-  const { screening: _s, menu: _m, replies: _r, paused: _p, ...cook } = (await ok('rosa', 'GET', '/me')).cook
+  const { screening: _s, menu: _m, replies: _r, paused: _p, mileTenths: _t, extraCents: _x, ...cook } = (await ok('rosa', 'GET', '/me')).cook
   const { id } = await ok('rosa', 'POST', '/me/cook/photo', { data: jpeg([0xdb, 'table']).toString('base64') })
   await ok('rosa', 'PUT', '/me/cook', { ...cook, name: 'Rosa Marín', face: id, diets: ['Halal'] })
   assert.deepEqual([(await rosa()).face, (await app.inject(`/api/photos/${id}`)).statusCode], [id, 200])
@@ -574,4 +575,50 @@ test('a forgotten password is replaced with a link that works once', async () =>
   await ok(null, 'POST', '/forgot', { email: 'rosa@example.com' })
   db.run('UPDATE resets SET expires_at=1')
   await fails(410, null, 'POST', '/reset', { token: /token=([\w-]+)/.exec(db.get(`SELECT body FROM emails WHERE subject LIKE 'Choose a new%' ORDER BY id DESC`)!.body)![1]!, password: 'a-new-password-1' })
+})
+
+test('a ZIP code shows the cooks who travel there, and a cook too far away can’t be booked', async () => {
+  const near = await ok(null, 'GET', '/cooks?zip=48084'), r = near.find((c: any) => c.name === 'Rosa M.')
+  assert.ok(r.miles <= 5 && !JSON.stringify(r).includes('48083'), 'clients see miles, not the cook’s ZIP code')
+  assert.equal((await ok(null, 'GET', '/cooks?zip=49503')).length, 0, 'nobody travels to Grand Rapids')
+  assert.match(await fails(404, null, 'GET', '/cooks?zip=00000'), /don’t know that ZIP/)
+  const address = { name: 'Sam Taylor', street: '', city: 'Grand Rapids', state: 'MI', zip: '49503', entryNotes: '' }
+  await ok('sam', 'PUT', '/me/client', address)
+  const c = await rosa()
+  assert.match(await fails(409, 'sam', 'POST', '/bookings', { ...ask, cookId: c.id, slots: [c.open[0]] }), /travels up to 25 miles, and you are about 1\d\d miles away/)
+  await ok('sam', 'PUT', '/me/client', { ...address, zip: '' })
+  await start()
+})
+
+test('a cook sees what a visit costs them, with the weather, and the client doesn’t', async () => {
+  const b = await start()
+  await fails(403, 'sam', 'GET', `/bookings/${b.id}/costs`)
+  let c = await ok('rosa', 'GET', `/bookings/${b.id}/costs`)
+  assert.equal(c.earnCents, b.totalCents)
+  assert.equal(c.carCents, Math.round(c.miles * 2 * 76.5))
+  assert.equal(c.keepCents, c.earnCents - c.carCents - c.taxCents)
+  assert.ok(c.hourCents < c.earnCents / 3)
+  await ok('rosa', 'PUT', '/me/cook/costs', { mileTenths: 400, extraCents: 500 })
+  c = await ok('rosa', 'GET', `/bookings/${b.id}/costs`)
+  assert.equal(c.carCents, c.miles * 2 * 40)
+  assert.equal(c.extraCents, 500)
+
+  const zone = 'America/New_York', day = addDays(slotDate(localNow(zone)), 1), hour = (at: string, more: object = {}) => ({ at: `${day}T${at}`, temp: 40, text: 'Sunny', wind: 5, chance: 0, ...more })
+  assert.deepEqual(weatherFor([hour('08'), hour('09')], `${day}T09`, 3, 20, zone), { slot: `${day}T09`, state: 'known', text: 'Sunny, 40°F', delay: 0, warning: '' })
+  const snow = weatherFor([hour('09'), hour('12', { text: 'Heavy Snow', chance: 90 })], `${day}T09`, 3, 20, zone)
+  assert.equal(snow.delay, 12); assert.match(snow.warning, /Ice or heavy snow/)
+  assert.equal(weatherFor([hour('09', { text: 'Slight Chance Light Snow', chance: 15 })], `${day}T09`, 3, 20, zone).warning, '')
+  assert.equal(weatherFor(null, `${day}T09`, 3, 20, zone).state, 'unknown')
+  assert.equal(weatherFor([hour('09')], `${addDays(day, 9)}T09`, 3, 20, zone).state, 'later')
+})
+
+test('the forecast is asked for once an hour, without saying who the client is', async () => {
+  const asked: string[] = []
+  const get = (async (url: string) => { asked.push(url); return new Response(JSON.stringify(url.includes('/points/') ? { properties: { forecastHourly: 'https://api.weather.gov/gridpoints/DTX/1,2/forecast/hourly' } }
+    : { properties: { periods: [{ startTime: '2027-01-02T09:00:00-05:00', temperature: 30, shortForecast: 'Light Snow', windSpeed: '10 to 15 mph', probabilityOfPrecipitation: { value: null } }] } })) }) as unknown as typeof fetch
+  const look = weatherService('test', get)
+  assert.deepEqual(await look(42.5623, -83.1781), [{ at: '2027-01-02T09', temp: 30, text: 'Light Snow', wind: 15, chance: 0 }])
+  await look(42.5623, -83.1781)
+  assert.deepEqual(asked, ['https://api.weather.gov/points/42.56,-83.18', 'https://api.weather.gov/gridpoints/DTX/1,2/forecast/hourly'])
+  await assert.rejects(weatherService('test', (async () => new Response('', { status: 503 })) as unknown as typeof fetch)(42, -83))
 })

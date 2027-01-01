@@ -11,6 +11,6 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${port}`, timezoneId: 'America/New_York', locale: 'en-US', trace: 'retain-on-failure' },
   webServer: {
     command: 'npm run seed && npm run server', cwd: root, url: `http://localhost:${port}/api/health`, timeout: 20_000,
-    env: { PORT: String(port), DATABASE: process.env.E2E_DB },
+    env: { PORT: String(port), DATABASE: process.env.E2E_DB, WEATHER: 'off' },
   },
 })

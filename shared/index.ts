@@ -2,6 +2,7 @@ export { HOME_CREDITS, PHOTO_CREDITS } from './credits.ts'
 export { CUISINES, MENU, menuPhoto } from './menu.ts'
 export type { MenuDish } from './menu.ts'
 import type { MenuDish } from './menu.ts'
+export * from './costs.ts'
 export * from './payments.ts'
 import type { PayMode, Payment } from './payments.ts'
 /** Rules and types used by the server, the website and the phone apps. */
@@ -53,6 +54,8 @@ export const ALLERGENS = ['Milk', 'Eggs', 'Fish', 'Shellfish', 'Tree nuts', 'Pea
 export const DIETS = ['Vegetarian', 'Vegan', 'Halal', 'Kosher', 'Gluten-free', 'Dairy-free', 'Low-salt'] as const
 /** How many ready-made answers a cook can save. */
 export const MAX_REPLIES = 10
+/** The furthest a cook can say they travel, in miles. */
+export const MAX_RADIUS = 100
 
 export type CheckStage = 'before' | 'arrival' | 'finish'
 export const CHECKLIST: { key: string; who: Role; stage: CheckStage; text: string }[] = [
@@ -116,6 +119,7 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const WEEKDAYS = DAYS
 export const longDate = (d: string) => `${DAYS[weekday(d)]}, ${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`
+export const awayText = (miles: number) => (miles < 2 ? 'close to you' : `about ${miles} miles away`)
 export const shortDate = (d: string) => `${DAYS[weekday(d)]!.slice(0, 3)}, ${MONTHS[Number(d.slice(5, 7)) - 1]!.slice(0, 3)} ${Number(d.slice(8, 10))}`
 export const hourName = (h: number) => (h === 12 ? 'noon' : `${h > 12 ? h - 12 : h} ${h >= 12 ? 'pm' : 'am'}`)
 export const hourRange = (h: number, hours = VISIT_HOURS) => `${hourName(h)} to ${hourName(h + hours)}`
@@ -140,6 +144,8 @@ export interface CookCard {
   face: string | null; diets: string[]
   /** The month and year the check finished, never what it contained. */
   checkedOn: string | null; foodCertificate: boolean
+  /** How far the cook travels, or 0 when they haven't said. Miles from the ZIP code that was asked about, in a straight line. */
+  radius: number; miles: number | null
 }
 /** Null until the first review. Only clients whose visit is finished can review a cook. */
 export interface Rating { stars: number; count: number }
@@ -162,6 +168,8 @@ export interface ClientProfile { street: string; city: string; state: string; zi
 export interface Household { people: number; noAllergies: boolean; allergens: string[]; avoid: string }
 export interface CookProfile {
   face: string | null; diets: string[]; paused: boolean; replies: string[]
+  /** `mileTenths` is what the cook counts for each mile, in tenths of a cent, and `extraCents` other costs of every visit. */
+  zip: string; radius: number; mileTenths: number; extraCents: number
   city: string; state: string; zone: string; bio: string; rateCents: number; years: number; travel: string
   /** Cuisines from the shared menu, and one more in the cook's own words. */
   cuisines: string[]; cuisine: string; menu: MenuDish[]

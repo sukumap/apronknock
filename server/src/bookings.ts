@@ -1,11 +1,14 @@
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, OPEN_STATUSES, VISIT_HOURS, addDays, everyText, localNow, longSlot, other, shortSlot, slotDate, turnOf,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, everyText, localNow, longSlot, other, roadMiles, shortSlot, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
-import type { Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot } from '@cook/shared'
+import type { Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, VisitCosts } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { alertOther } from './email.ts'
 import { Oops, must } from './errors.ts'
+import { milesBetween, placeOf } from './places.ts'
+import { weatherFor } from './weather.ts'
+import type { Forecast } from './weather.ts'
 import { regularOf, seriesOf, topUp } from './series.ts'
 import { forgetPayment, paymentDue, paymentOf, savePayment, totalOf } from './payments.ts'
 
@@ -81,6 +84,17 @@ export function view(db: Db, userId: number, id: number, payMode: PayMode): Book
   }
 }
 
+/** What this visit costs the cook, and the weather at each time it could be. */
+export async function costs(db: Db, cookId: number, id: number, forecast?: Forecast): Promise<VisitCosts> {
+  const { b, role } = load(db, cookId, id)
+  must(role === 'cook', 'Only the cook can see this.', 403)
+  const k = db.get('SELECT zip, mile_tenths, extra_cents FROM cooks WHERE user_id=?', cookId)!, straight = milesBetween(k.zip, b.zip), place = placeOf(b.zip)
+  const c = visitCosts({ earnCents: b.rate_cents * b.hours, hours: b.hours, miles: straight === null ? null : roadMiles(straight), mileTenths: k.mile_tenths ?? MILE_TENTHS, extraCents: k.extra_cents })
+  const slots = (b.slot ? [b.slot] : b.counter ? [b.counter] : JSON.parse(b.offered) as Slot[]).filter(s => s > localNow(b.zone) && OPEN_STATUSES.includes(b.status))
+  const hours = slots.length && place && forecast ? await forecast(...place).catch(() => null) : null
+  return { ...c, weather: slots.map(s => weatherFor(hours, s, b.hours, c.minutes, b.zone)) }
+}
+
 export const list = (db: Db, userId: number, role: Role): BookingSummary[] =>
   db.all(`SELECT * FROM bookings WHERE ${role}_id=? ORDER BY id DESC LIMIT 200`, userId).map(b => summary(db, expire(db, b), role))
     // New requests first, then the next visit. Past visits start with the latest.
@@ -88,7 +102,7 @@ export const list = (db: Db, userId: number, role: Role): BookingSummary[] =>
 
 export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; dishes?: string[]; remember?: boolean }
 export function request(db: Db, clientId: number, r: NewRequest): number {
-  const cook = cookPage(db, r.cookId)
+  const place = db.get('SELECT * FROM clients WHERE user_id=?', clientId)!, cook = cookPage(db, r.cookId, false, place.zip)
   must(cook && !cook.paused, 'This cook isn’t taking bookings right now.', 404)
   const slots = [...new Set(r.slots)].sort()
   must(slots.length > 0 && slots.length <= MAX_OFFERS, `Choose between one and ${MAX_OFFERS} times.`)
@@ -98,14 +112,14 @@ export function request(db: Db, clientId: number, r: NewRequest): number {
   const wanted = [...new Set(r.dishes ?? [])].map(key => cook.menu.find(d => d.key === key))
   must(wanted.every(d => d !== undefined), 'One of those dishes is no longer on the menu. Choose again.', 409)
   must(wanted.length <= MAX_PICKS, `Pick up to ${MAX_PICKS} dishes.`)
-  const place = db.get('SELECT * FROM clients WHERE user_id=?', clientId)!
+  must(!cook.radius || cook.miles === null || cook.miles <= cook.radius, `${cook.name} travels up to ${cook.radius} miles, and you are about ${cook.miles} miles away.`, 409)
   must(place.city && place.state, 'Add your town and state first.')
   must(!db.get(`SELECT 1 FROM bookings WHERE client_id=? AND cook_id=? AND status IN ('requested','countered')`, clientId, r.cookId),
     `You already have a request waiting with ${cook.name}`, 409)
   return db.tx(() => {
-    const id = db.insert(`INSERT INTO bookings(client_id,cook_id,offered,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, clientId, r.cookId, JSON.stringify(slots), cook.zone, r.people, JSON.stringify(allergens), r.avoid.trim(),
-      r.noAllergies ? 0 : 1, cook.rateCents, VISIT_HOURS, place.city, place.state)
+    const id = db.insert(`INSERT INTO bookings(client_id,cook_id,offered,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,zip)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, clientId, r.cookId, JSON.stringify(slots), cook.zone, r.people, JSON.stringify(allergens), r.avoid.trim(),
+      r.noAllergies ? 0 : 1, cook.rateCents, VISIT_HOURS, place.city, place.state, place.zip)
     note(db, id, `New request with ${slots.length} time${slots.length > 1 ? 's' : ''} to choose from.`)
     if (wanted.length) {
       const b = db.get('SELECT * FROM bookings WHERE id=?', id)!
@@ -335,7 +349,7 @@ export const ACTIONS: Record<string, Rule> = {
     const c = db.get('SELECT * FROM clients WHERE user_id=?', b.client_id)!
     must(c.street && c.city && c.state && c.zip, 'Add your street address in your account so the cook can find you.', 422)
     if (payMode !== 'off') savePayment(db, b, a.method, 'saved')
-    db.run(`UPDATE bookings SET status='booked', street=?, entry_notes=?, city=?, state=? WHERE id=?`, `${c.street}, ${c.city}, ${c.state} ${c.zip}`, c.entry_notes, c.city, c.state, b.id)
+    db.run(`UPDATE bookings SET status='booked', street=?, entry_notes=?, city=?, state=?, zip=? WHERE id=?`, `${c.street}, ${c.city}, ${c.state} ${c.zip}`, c.entry_notes, c.city, c.state, c.zip, b.id)
     note(db, b.id, `Booked for ${longSlot(b.slot)}.`)
   } },
 

@@ -6,10 +6,10 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, MAX_PICKS, MAX_REPLIES, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
-import { act, cancelAll, list, request, view } from './bookings.ts'
+import { act, cancelAll, costs, list, request, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
 import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
@@ -18,9 +18,11 @@ import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
 import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
+import { placeOf } from './places.ts'
 import { askReset, finishReset } from './reset.ts'
 import { topUp } from './series.ts'
 import { cardFor, withCard } from './share.ts'
+import type { Forecast } from './weather.ts'
 import { askCook, readTalk, reportTalk, talk, talks, write } from './talks.ts'
 
 const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
@@ -33,6 +35,7 @@ const query = (properties: Record<string, object>) => ({ schema: { querystring: 
 const slot = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}$' }
 const date = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const email = { type: 'string', maxLength: 200, pattern: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$' }
+const zipCode = { type: 'string', pattern: '^(\\d{5})?$' }
 const password = { type: 'string', minLength: 10, maxLength: 200 }
 const params = { type: 'object', properties: { id: { type: 'integer' } } }
 
@@ -52,6 +55,8 @@ export interface Options {
   publicUrl?: string
   /** Shows the link for a new password on the page instead of only emailing it. Never turn this on where other people can reach the server. */
   showResetLink?: boolean
+  /** Where the weather for a visit comes from. Leave out to go without. */
+  forecast?: Forecast
   log?: boolean
 }
 
@@ -99,15 +104,15 @@ export async function buildApp(db: Db, o: Options = {}) {
 
   /* ---------- accounts ---------- */
   app.get('/api/health', async () => ({ ok: !!db.get('SELECT 1 ok') }))
-  app.post('/api/signup', { ...strict, ...body({ role: oneOf(['client', 'cook']), name: str(80, 2), email, password, city: str(80, 2), state: oneOf(Object.keys(STATES)) }) }, async q => {
-    const b = q.body as { role: Role; name: string; email: string; password: string; city: string; state: string }
+  app.post('/api/signup', { ...strict, ...body({ role: oneOf(['client', 'cook']), name: str(80, 2), email, password, city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: zipCode }, ['role', 'name', 'email', 'password', 'city', 'state']) }, async q => {
+    const b = q.body as { role: Role; name: string; email: string; password: string; city: string; state: string; zip?: string }
     must(b.name.trim().length > 1 && b.city.trim().length > 1, 'Fill in your name and town.')
     const pass = await hashPassword(b.password)
     must(!db.get('SELECT 1 FROM users WHERE email=?', b.email), 'That email already has an account. Sign in instead.', 409)
     const id = db.tx(() => {
       const id = db.insert('INSERT INTO users(email,pass,role,name) VALUES(?,?,?,?)', b.email.toLowerCase(), pass, b.role, b.name.trim())
-      if (b.role === 'cook') db.run('INSERT INTO cooks(user_id,city,state,zone) VALUES(?,?,?,?)', id, b.city.trim(), b.state, STATES[b.state]!)
-      else db.run('INSERT INTO clients(user_id,city,state) VALUES(?,?,?)', id, b.city.trim(), b.state)
+      if (b.role === 'cook') db.run('INSERT INTO cooks(user_id,city,state,zone,zip) VALUES(?,?,?,?,?)', id, b.city.trim(), b.state, STATES[b.state]!, b.zip ?? '')
+      else db.run('INSERT INTO clients(user_id,city,state,zip) VALUES(?,?,?,?)', id, b.city.trim(), b.state, b.zip ?? '')
       return id
     })
     return { token: startSession(db, id), me: me(db.get('SELECT * FROM users WHERE id=?', id)!) }
@@ -155,7 +160,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     })
     return { ok: true }
   })
-  app.put('/api/me/client', body({ name: str(80, 2), street: str(200), city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: { type: 'string', pattern: '^(\\d{5})?$' }, entryNotes: str(1000) }), async q => {
+  app.put('/api/me/client', body({ name: str(80, 2), street: str(200), city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: zipCode, entryNotes: str(1000) }), async q => {
     const u = user(q, 'client'), b = q.body as Record<string, string>
     db.tx(() => {
       db.run('UPDATE users SET name=? WHERE id=?', b.name!.trim(), u.id)
@@ -181,20 +186,25 @@ export async function buildApp(db: Db, o: Options = {}) {
   /* ---------- a cook's own pages ---------- */
   app.put('/api/me/cook/pause', body({ paused: { type: 'boolean' } }), async q => { const u = user(q, 'cook'); db.run('UPDATE cooks SET paused=? WHERE user_id=?', Number((q.body as { paused: boolean }).paused), u.id); return me(u) })
   app.put('/api/me/cook/replies', body({ replies: list_(str(1000, 1), MAX_REPLIES) }), async q => { const u = user(q, 'cook'); db.run('UPDATE cooks SET replies=? WHERE user_id=?', JSON.stringify((q.body as { replies: string[] }).replies), u.id); return me(u) })
+  app.put('/api/me/cook/costs', body({ mileTenths: int(0, 3000), extraCents: int(0, 50_000) }), async q => {
+    const u = user(q, 'cook'), b = q.body as { mileTenths: number; extraCents: number }
+    db.run('UPDATE cooks SET mile_tenths=?, extra_cents=? WHERE user_id=?', b.mileTenths === MILE_TENTHS ? null : b.mileTenths, b.extraCents, u.id)
+    return me(u)
+  })
   app.get('/api/me/cook/preview', async q => cookPage(db, user(q, 'cook').id, true))
   app.put('/api/me/cook', body({
     name: str(80, 2), city: str(80, 2), state: oneOf(Object.keys(STATES)), zone: oneOf(Object.keys(ZONES)), cuisines: { ...list_(oneOf(CUISINES), CUISINES.length), uniqueItems: true }, cuisine: str(60), diets: { ...list_(oneOf(DIETS), DIETS.length), uniqueItems: true }, face: { type: ['string', 'null'], maxLength: 40 }, bio: str(600),
-    rateCents: int(0, 50_000), years: int(0, 80), travel: str(200),
+    rateCents: int(0, 50_000), years: int(0, 80), travel: str(200), zip: zipCode, radius: int(0, MAX_RADIUS),
     dishes: list_({ type: 'object', additionalProperties: false, required: ['name', 'ingredients', 'utensils'],
       properties: { id: { type: 'integer' }, name: str(80, 1), photo: { type: ['string', 'null'], maxLength: 40 }, ingredients: list_(str(80, 1), 40), utensils: list_(str(80, 1), 20) } }, 40),
   }), async q => {
     const u = user(q, 'cook')
-    const b = q.body as { name: string; city: string; state: string; zone: string; cuisines: string[]; cuisine: string; diets: string[]; face: string | null; bio: string; rateCents: number; years: number; travel: string; dishes: { id?: number; name: string; photo?: string | null; ingredients: string[]; utensils: string[] }[] }
+    const b = q.body as { name: string; city: string; state: string; zone: string; cuisines: string[]; cuisine: string; diets: string[]; face: string | null; bio: string; rateCents: number; years: number; travel: string; zip: string; radius: number; dishes: { id?: number; name: string; photo?: string | null; ingredients: string[]; utensils: string[] }[] }
     db.tx(() => {
       db.run('UPDATE users SET name=? WHERE id=?', b.name.trim(), u.id)
       db.run('UPDATE cooks SET city=?, state=?, zone=?, cuisines=?, cuisine=?, bio=?, rate_cents=?, years=?, travel=? WHERE user_id=?', b.city.trim(), b.state, b.zone, JSON.stringify(b.cuisines), b.cuisine.trim(), b.bio.trim(), b.rateCents, b.years, b.travel.trim(), u.id)
       must(!b.face || db.get('SELECT 1 FROM photos WHERE id=? AND cook_id=?', b.face, u.id), 'Add that photo again.')
-      db.run('UPDATE cooks SET diets=?, face=? WHERE user_id=?', JSON.stringify(b.diets), b.face, u.id)
+      db.run('UPDATE cooks SET diets=?, face=?, zip=?, radius=? WHERE user_id=?', JSON.stringify(b.diets), b.face, b.zip, b.radius, u.id)
       const mine = db.all('SELECT id FROM dishes WHERE cook_id=?', u.id).map(d => d.id as number)
       const kept = b.dishes.map(d => d.id).filter(x => x !== undefined)
       for (const id of mine) if (!kept.includes(id)) db.run('DELETE FROM dishes WHERE id=?', id)
@@ -247,9 +257,13 @@ export async function buildApp(db: Db, o: Options = {}) {
   })
 
   /* ---------- finding a cook, no account needed ---------- */
-  app.get('/api/cooks', query({ q: str(100), cuisine: str(60), state: str(2), date: str(10), diets: str(100) }), async q => findCooks(db, q.query as Record<string, string>))
-  app.get('/api/cooks/:id', { schema: { params } }, async q => {
-    const c = cookPage(db, idOf(q))
+  app.get('/api/cooks', query({ q: str(100), cuisine: str(60), state: str(2), date: str(10), diets: str(100), zip: zipCode }), async q => {
+    const f = q.query as Record<string, string>
+    must(!f.zip || placeOf(f.zip), 'We don’t know that ZIP code. Try one nearby.', 404)
+    return findCooks(db, f)
+  })
+  app.get('/api/cooks/:id', { schema: { params, ...query({ zip: zipCode }).schema } }, async q => {
+    const c = cookPage(db, idOf(q), false, (q.query as { zip?: string }).zip)
     must(c, 'We couldn’t find that cook.', 404)
     return c
   })
@@ -285,6 +299,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     return view(db, u.id, id, payMode)
   })
   app.get('/api/bookings/:id', { schema: { params } }, async q => view(db, user(q, 'client', 'cook').id, idOf(q), payMode))
+  app.get('/api/bookings/:id/costs', { schema: { params } }, async q => costs(db, user(q, 'cook').id, idOf(q), o.forecast))
   const owner = oneOf(['client', 'cook'])
   app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
     ...body({ slot, body: str(2000), dish: str(40), stars: int(1, 5), method: { type: 'integer' }, name: str(80), servings: int(1, 60), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,

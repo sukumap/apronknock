@@ -8,8 +8,8 @@ import { useSession } from '../../lib/session'
 
 /** `again` is a finished visit to start from: the same dishes and number of people. */
 export default function Cook() {
-  const { id, again } = useLocalSearchParams<{ id: string; again?: string }>(), { me, ready } = useSession(), go = useRouter()
-  const { data: k, error, load } = useLoad<CookPage>(`/cooks/${id}`), last = useLoad<Booking>(again && me?.role === 'client' ? `/bookings/${again}` : null)
+  const { id, again, zip } = useLocalSearchParams<{ id: string; again?: string; zip?: string }>(), { me, ready } = useSession(), go = useRouter(), near = me?.client?.zip || zip
+  const { data: k, error, load } = useLoad<CookPage>(ready ? `/cooks/${id}${near ? `?zip=${near}` : ''}` : null), last = useLoad<Booking>(again && me?.role === 'client' ? `/bookings/${again}` : null)
   if (me?.role === 'cook') return <Redirect href="/visits" />
   if (!k || !ready || (again && me && !last.data && !last.error)) return <Page title="Cook"><Waiting error={error} retry={load} /><Row><Button kind="quiet" label="Back to all cooks" onPress={() => go.dismissTo('/cooks')} /></Row></Page>
   const b = last.data

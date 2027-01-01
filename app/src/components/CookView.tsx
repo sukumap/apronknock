@@ -1,4 +1,4 @@
-import { ALLERGENS, MAX_OFFERS, MAX_PICKS, VISIT_HOURS, dollars, longDate, longSlot, shortDate, slotOf } from '@cook/shared'
+import { ALLERGENS, MAX_OFFERS, MAX_PICKS, VISIT_HOURS, awayText, dollars, longDate, longSlot, shortDate, slotOf } from '@cook/shared'
 import type { Booking, CookPage, Me, Talk } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -33,6 +33,7 @@ export function CookView({ k, load, again, preview }: Props) {
     const ok = await a.run(async () => { made = await api<Booking>('POST', '/bookings', { cookId: k.id, slots: chosen, people: count, noAllergies: none, allergens, avoid, message, dishes: dishes.map(d => d.key), remember }); if (remember) setMe(await api<Me>('GET', '/me')) })
     if (ok && made) go.replace({ pathname: '/visits/[id]', params: { id: made.id } }); else void load()
   }
+  const far = !preview && k.radius > 0 && k.miles !== null && k.miles > k.radius
   const missing = !chosen.length ? 'Choose at least one time' : !(count >= 1 && count <= 20) ? 'Say how many people' : !answered ? 'Answer the allergy question' : !right ? 'Check the saved allergies' : ''
   return (
     <Page title={preview ? 'Your page' : k.name}>
@@ -42,7 +43,7 @@ export function CookView({ k, load, again, preview }: Props) {
         <Stack style={wide ? { flex: 1.1 } : undefined}>
           <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}><Face id={k.face} name={k.name} size={84} /><Stack gap={4} style={{ flex: 1 }}><T size="title">{k.name}</T><RatingLine rating={k.rating} /></Stack></View>
           <T>{k.bio}</T>
-          <T soft>{k.cuisines.join(', ')} cooking, {k.city}, {k.state}.{k.years ? ` ${k.years} year${k.years > 1 ? 's' : ''} of experience.` : ''}{k.travel ? ` Travels to: ${k.travel}.` : ''}</T>
+          <T soft>{k.cuisines.join(', ')} cooking, {k.city}, {k.state}{k.miles === null ? '' : `, ${awayText(k.miles)}`}.{k.years ? ` ${k.years} year${k.years > 1 ? 's' : ''} of experience.` : ''}{k.radius ? ` Travels up to ${k.radius} miles.` : ''}{k.travel ? ` ${k.radius ? 'Usually goes to' : 'Travels to'}: ${k.travel}.` : ''}</T>
           {preview ? null : <Ask k={k} />}
           {k.diets.length ? <T>{k.name} says they cook for these diets: {k.diets.join(', ').toLowerCase()}. We don’t check this, so ask about anything that matters to you.</T> : null}
           <Panel>
@@ -68,7 +69,7 @@ export function CookView({ k, load, again, preview }: Props) {
             }} /> : <T>No open times in the next two weeks.</T>}
             {k.open.length && !allDays ? <Row><Button kind="quiet" label="Show the week after" onPress={() => setAllDays(true)} /></Row> : null}
           </Stack>}
-          {k.paused ? null : client ? <>
+          {k.paused ? null : far ? <Panel><T bold>You are too far away</T><T>{k.name} travels up to {k.radius} miles, and you are {awayText(k.miles!)}. You can ask if they would make an exception, or look for a cook nearer to you.</T><Row><Button label="Find a cook near you" onPress={() => go.dismissTo('/cooks')} /></Row></Panel> : client ? <>
             {dishes.length ? <Panel><T bold>Dishes you picked</T><T>{dishes.map(d => d.name).join(', ')}</T></Panel> : null}
             <Field label="How many people are eating?" value={people} onChangeText={setPeople} inputMode="numeric" maxLength={2} style={{ width: 90 }} />
             <Stack gap={8}>

@@ -22,9 +22,9 @@ const say = (db: Db, id: number, body: string) => db.insert('INSERT INTO message
 function copyVisit(db: Db, s: Row, from: Row, slot: Slot, payMode: PayMode) {
   const c = db.get('SELECT * FROM clients WHERE user_id=?', s.client_id)!
   const whole = !!(c.street && c.city && c.state && c.zip)
-  const id = db.insert(`INSERT INTO bookings(client_id,cook_id,status,offered,slot,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,street,entry_notes,client_ok,cook_ok,series_id)
-    VALUES(?,?,'planning',?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?)`, s.client_id, s.cook_id, JSON.stringify([slot]), slot, from.zone, from.people, from.allergens, from.avoid, from.has_allergy, from.rate_cents, from.hours,
-    c.city || from.city, c.state || from.state, whole ? `${c.street}, ${c.city}, ${c.state} ${c.zip}` : null, c.entry_notes, s.id)
+  const id = db.insert(`INSERT INTO bookings(client_id,cook_id,status,offered,slot,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,street,entry_notes,client_ok,cook_ok,series_id,zip)
+    VALUES(?,?,'planning',?,?,?,?,?,?,?,?,?,?,?,?,?,1,1,?,?)`, s.client_id, s.cook_id, JSON.stringify([slot]), slot, from.zone, from.people, from.allergens, from.avoid, from.has_allergy, from.rate_cents, from.hours,
+    c.city || from.city, c.state || from.state, whole ? `${c.street}, ${c.city}, ${c.state} ${c.zip}` : null, c.entry_notes, s.id, c.zip || from.zip)
   const now = new Map<number, number>()
   for (const d of db.all('SELECT * FROM booking_dishes WHERE booking_id=? ORDER BY id', from.id))
     now.set(d.id, db.insert('INSERT INTO booking_dishes(booking_id,dish_id,menu,name,servings,by_role,agreed) VALUES(?,?,?,?,?,?,1)', id, d.dish_id, d.menu, d.name, d.servings, d.by_role))

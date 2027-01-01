@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { Page } from '../components/Page'
 import { StateField, isState } from '../components/StateField'
+import { ZipField, isZip } from '../components/ZipField'
 import { Button, Choices, Field, Problem, Row, T } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction } from '../lib/hooks'
@@ -12,7 +13,7 @@ import { useSession } from '../lib/session'
 export default function Signup() {
   const { as, cook } = useLocalSearchParams<{ as?: string; cook?: string }>(), { me, enter } = useSession(), go = useRouter(), a = useAction()
   const [role, setRole] = useState<Role>(as === 'cook' ? 'cook' : 'client')
-  const [f, setF] = useState({ name: '', email: '', password: '', city: '', state: '' })
+  const [f, setF] = useState({ name: '', email: '', password: '', city: '', state: '', zip: '' })
   const set = (k: keyof typeof f) => (v: string) => setF(x => ({ ...x, [k]: v }))
   if (me) return <Redirect href={me.role === 'cook' ? '/approval' : cook ? { pathname: '/cooks/[id]', params: { id: cook } } : '/'} />
   const submit = () => void a.run(async () => enter(await api<{ token: string; me: Me }>('POST', '/signup', { ...f, email: f.email.trim(), role })))
@@ -26,10 +27,12 @@ export default function Signup() {
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Field label="Town" value={f.city} onChangeText={set('city')} box={{ flex: 1 }} />
         <StateField value={f.state} onChange={set('state')} />
+        <ZipField value={f.zip} onChange={set('zip')} />
       </View>
+      <T soft size="small">{role === 'cook' ? 'Clients near your ZIP code can find you. Nobody else sees it.' : 'We use your ZIP code to find cooks who come to you. You add the street later.'}</T>
       <Problem text={a.error} />
       <Row>
-        <Button label="Create account" kind="main" busy={a.busy} onPress={submit} disabled={f.name.trim().length < 2 || !f.email || f.password.length < 10 || f.city.trim().length < 2 || !isState(f.state)} />
+        <Button label="Create account" kind="main" busy={a.busy} onPress={submit} disabled={f.name.trim().length < 2 || !f.email || f.password.length < 10 || f.city.trim().length < 2 || !isState(f.state) || !isZip(f.zip)} />
         <Button label="Sign in instead" kind="quiet" onPress={() => go.push('/login')} />
       </Row>
     </Page>
