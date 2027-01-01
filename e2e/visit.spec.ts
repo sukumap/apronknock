@@ -327,7 +327,7 @@ test('someone without a cook nearby joins the waitlist, with only the keyboard',
 })
 
 test('the pictures on the home page roll, can be paused, and stay still for people who ask for that', async ({ browser }) => {
-  const c = await browser.newContext({ viewport: DESK }), p = await c.newPage(), first = p.getByText('Dough, rolled by hand'), second = p.getByText('Carrots from a market in Ann Arbor')
+  const c = await browser.newContext({ viewport: DESK }), p = await c.newPage(), first = p.getByText('Carrots from a market in Ann Arbor'), second = p.getByText('Dough, rolled by hand')
   await p.goto('/')
   await expect(first).toBeVisible()
   await expect(second).toBeVisible({ timeout: 9000 })
@@ -342,7 +342,7 @@ test('the pictures on the home page roll, can be paused, and stay still for peop
   await q.goto('/')
   await expect(button(q, 'Play the pictures')).toBeVisible()
   await q.waitForTimeout(6000)
-  await expect(q.getByText('Dough, rolled by hand')).toBeVisible()
+  await expect(q.getByText('Carrots from a market in Ann Arbor')).toBeVisible()
   await button(q, 'See the benefits').or(button(q, 'What’s in it for you, and for the cook')).click()
   await expect(q.getByText('If you love to cook')).toBeVisible()
   await button(q, '2').click()

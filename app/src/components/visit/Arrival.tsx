@@ -2,7 +2,7 @@ import { CHECK_IN_HOURS, WAY_HOURS, clockTime, hoursUntil, longDate } from '@coo
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
-import { useTheme } from '../../lib/theme'
+import { corner, useTheme } from '../../lib/theme'
 import { Face } from '../Face'
 import { Button, Panel, Row, Stack, T } from '../ui'
 import type { StepProps } from './types'
@@ -25,7 +25,7 @@ export function Arrival({ b, act, busy }: StepProps) {
       </View>
       {b.cookFace || !booked || a.inAt ? null : cook ? <><T bold>Add a photo of yourself, so that {b.with} knows who is at the door.</T><Row><Button label="Add my photo" onPress={() => go.push('/profile')} /></Row></> : <T>{b.cookName} hasn’t added a photo yet. Ask for the number below before you let anyone in.</T>}
       {booked && !a.inAt ? <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
-        <View style={{ backgroundColor: c.card, borderWidth: 1.5, borderColor: c.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 }}><T size="title" role="none" aria-label={`Door number ${[...a.code].join(' ')}`}>{a.code}</T></View>
+        <View style={{ backgroundColor: c.card, borderWidth: 1.5, borderColor: c.line, borderRadius: corner.small, paddingHorizontal: 14, paddingVertical: 8 }}><T size="title" role="none" aria-label={`Door number ${[...a.code].join(' ')}`}>{a.code}</T></View>
         <T style={{ flex: 1 }}>{cook ? `Say this number at the door. ${b.with} has the same one.` : 'Ask the cook for this number at the door. Only you two have it.'}</T>
       </View> : null}
       {seen.length ? <Stack gap={2}>{seen.map(([name, t]) => <T key={name} bold>{name}, {at(t!)}</T>)}</Stack> : booked && !cook && until < 0 ? <T bold>{b.with} hasn’t checked in yet. Send a message, or report a problem if nobody comes.</T> : null}

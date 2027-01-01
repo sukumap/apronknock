@@ -2,7 +2,6 @@ import { useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
 import type { ImageSourcePropType, StyleProp, ViewStyle } from 'react-native'
-import { AUBERGINE } from '../lib/theme'
 import { T } from './ui'
 
 export interface Picture { photo: ImageSourcePropType; alt: string; caption: string }
@@ -38,7 +37,7 @@ export function Rolling({ pictures, style }: { pictures: readonly Picture[]; sty
   }, [playing, held, front, go, at])
   const button = (label: string, press: () => void, icon: React.ReactNode) => <Control label={label} onPress={press} onHold={setHeld}>{icon}</Control>
   return (
-    <View role="group" aria-label="Pictures of home cooking" style={[{ overflow: 'hidden', backgroundColor: '#2a0f28' }, style]} onLayout={e => setWidth(e.nativeEvent.layout.width)}
+    <View role="group" aria-label="Pictures of home cooking" style={[{ overflow: 'hidden', backgroundColor: '#14281b' }, style]} onLayout={e => setWidth(e.nativeEvent.layout.width)}
       onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
       {pictures.map((p, i) => {
         const now = i === at.now, was = i === at.was && !now
@@ -65,13 +64,13 @@ function Control({ label, onPress, onHold, children }: { label: string; onPress(
   const [focus, setFocus] = useState(false)
   return (
     <Pressable role="button" aria-label={label} onPress={onPress} onFocus={() => { setFocus(true); onHold(true) }} onBlur={() => { setFocus(false); onHold(false) }}
-      style={({ pressed }) => [s.control, { opacity: pressed ? 0.7 : 1 }, focus && Platform.OS === 'web' && { outlineWidth: 3, outlineStyle: 'solid', outlineColor: '#ffc531', outlineOffset: -3 }]}>{children}</Pressable>
+      style={({ pressed }) => [s.control, { opacity: pressed ? 0.7 : 1 }, focus && Platform.OS === 'web' && { outlineWidth: 3, outlineStyle: 'solid', outlineColor: '#ffffff', outlineOffset: -3 }]}>{children}</Pressable>
   )
 }
 const s = StyleSheet.create({
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 },
-  caption: { backgroundColor: AUBERGINE, paddingHorizontal: 16, paddingVertical: 12, flexShrink: 1, borderTopRightRadius: 12 },
-  controls: { flexDirection: 'row', backgroundColor: AUBERGINE, borderTopLeftRadius: 12 },
+  caption: { backgroundColor: 'rgba(0,0,0,0.66)', paddingHorizontal: 16, paddingVertical: 12, flexShrink: 1, borderTopRightRadius: 12 },
+  controls: { flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.66)', borderTopLeftRadius: 12 },
   control: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
   arrow: { width: 11, height: 11, borderTopWidth: 2.5, borderRightWidth: 2.5, borderColor: '#fff' },
   stick: { width: 4, height: 14, borderRadius: 1, backgroundColor: '#fff' },

@@ -4,7 +4,7 @@ import { Image, View } from 'react-native'
 import type { ImageSourcePropType } from 'react-native'
 import { Page } from '../components/Page'
 import { Button, Panel, Row, Stack, T } from '../components/ui'
-import { useWide } from '../lib/theme'
+import { corner, useWide } from '../lib/theme'
 
 const CLIENT: [title: string, text: string, photo: ImageSourcePropType, alt: string][] = [
   ['Find a cook', 'Search by dish, cuisine, town or day. Each cook’s page shows their menu, hourly price, reviews and when their background check was done.', require('../../assets/dishes/tacos.jpg'), 'Vegetable tacos'],
@@ -29,7 +29,7 @@ export default function HowItWorks() {
       <T style={{ maxWidth: 640 }}>A cook comes to your home, makes the dishes you chose, and leaves them in your fridge for the next {KEEP_DAYS} days.</T>
       <View role="list" style={{ gap: wide ? 30 : 26, marginTop: 8 }}>{CLIENT.map(([title, text, photo, alt], i) => (
         <View key={title} role="listitem" style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 28 : 12, alignItems: wide ? 'center' : 'stretch' }}>
-          <Image role="img" source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: wide ? 260 : '100%', height: 'auto', aspectRatio: wide ? 4 / 3 : 2, borderRadius: 14 }} />
+          <Image role="img" source={photo} alt={alt} aria-label={alt} resizeMode="cover" style={{ width: wide ? 260 : '100%', height: 'auto', aspectRatio: wide ? 4 / 3 : 2, borderRadius: corner.card }} />
           <Stack gap={6} style={wide ? { flex: 1, maxWidth: 560 } : undefined}><T size="heading">{i + 1}. {title}</T><T>{text}</T></Stack>
         </View>))}
       </View>

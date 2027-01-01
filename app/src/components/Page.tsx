@@ -9,7 +9,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNotices } from '../lib/notices'
 import { useSession } from '../lib/session'
-import { AUBERGINE, useTheme, useWide } from '../lib/theme'
+import { font, useTheme, useWide } from '../lib/theme'
 import { T, Waiting } from './ui'
 
 const LINKS: Record<AnyRole | 'guest', { href: Href; label: string }[]> = {
@@ -27,8 +27,8 @@ function Nav({ bottom }: { bottom?: boolean }) {
         const here = path === l.href || path.startsWith(`${String(l.href)}/`)
         return (
           <Link key={l.label} href={l.href} asChild>
-            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? c.saffron : 'transparent' }])}>
-              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={bottom ? c.ink : '#fff'} numberOfLines={1}>{l.label}</T>
+            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? (bottom ? c.act : c.saffron) : 'transparent' }])}>
+              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={c.ink} numberOfLines={1}>{l.label}</T>
             </Pressable>
           </Link>
         )
@@ -42,7 +42,7 @@ function Bell() {
   const { me } = useSession(), n = useNotices().data?.unread ?? 0, here = usePathname() === '/alerts', c = useTheme()
   if (!me) return null
   return <Link href="/alerts" asChild><Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([s.link, { flexDirection: 'row', alignItems: 'center', gap: 7, borderColor: here ? c.saffron : 'transparent' }])}>
-    <T bold color="#fff">Alerts</T>{n ? <View style={{ backgroundColor: c.saffron, borderRadius: 11, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}><T bold size="small" maxFontSizeMultiplier={1.2} color={c.onSaffron}>{n > 99 ? '99+' : n}</T></View> : null}
+    <T bold>Alerts</T>{n ? <View style={{ backgroundColor: c.saffron, borderRadius: 11, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}><T bold size="small" maxFontSizeMultiplier={1.2} color={c.onSaffron}>{n > 99 ? '99+' : n}</T></View> : null}
   </Pressable></Link>
 }
 
@@ -85,9 +85,9 @@ export function Page({ title, children, full, foot, narrow, bare, role }: Props)
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {Platform.OS === 'web' ? <Head><title>{`${title} | ${APP_NAME}`}</title></Head> : null}
       {Platform.OS === 'web' ? <Skip go={go} /> : null}
-      <View role="banner" style={{ backgroundColor: AUBERGINE, paddingTop: edge.top }}>
+      <View role="banner" style={{ backgroundColor: c.bar, paddingTop: edge.top, borderBottomWidth: 1, borderColor: c.line }}>
         <View style={s.bar}>
-          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color="#fff" style={{ fontSize: 18 }}>{APP_NAME}</T></Pressable></Link>
+          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color={c.onHero} style={{ fontSize: 21, lineHeight: 26, fontFamily: font.head }}>{APP_NAME}</T></Pressable></Link>
           <View style={{ flexDirection: 'row', gap: 4 }}>{wide ? <Nav /> : null}<Bell /></View>
         </View>
       </View>

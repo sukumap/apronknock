@@ -37,7 +37,9 @@ const rosa = async () => ok(null, 'GET', `/cooks/${(await ok(null, 'GET', '/cook
 const ask = { people: 4, noAllergies: true, allergens: [], avoid: '', message: '' }
 async function start(more: object = {}): Promise<Booking> {
   const c = await rosa(), page = await ok(null, 'GET', `/cooks/${c.id}`)
-  return ok('sam', 'POST', '/bookings', { ...ask, cookId: c.id, slots: page.open.slice(0, 3), ...more })
+  // At least two days ahead, or the late-cancellation rule would change the result later in the day.
+  const from = addDays(localNow('America/New_York').slice(0, 10), 2), slots = page.open.filter((s: string) => s >= from).slice(0, 3)
+  return ok('sam', 'POST', '/bookings', { ...ask, cookId: c.id, slots, ...more })
 }
 const act = (who: string, b: Booking, action: string, args: object = {}) => ok(who, 'POST', `/bookings/${b.id}/${action}`, args) as Promise<Booking>
 async function planned(more: object = {}) { const b = await start(more); return act('rosa', b, 'accept', { slot: b.offered[0] }) }
