@@ -1,4 +1,5 @@
 import { LENGTHS, dollars, longSlot } from '@cook/shared'
+import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useTheme } from '../../lib/theme'
@@ -9,10 +10,11 @@ import { avoiding } from './types'
 import type { StepProps } from './types'
 
 export function TimeStep({ b, act, busy }: StepProps) {
-  const c = useTheme(), cook = b.role === 'cook', [other, setOther] = useState<string | null>(null)
+  const c = useTheme(), cook = b.role === 'cook', [other, setOther] = useState<string | null>(null), go = useRouter()
   const facts = <Panel><Fact name="Cooking for">{`${b.people} ${b.people === 1 ? 'person' : 'people'}`}</Fact><Fact name="Avoid">{avoiding(b)}</Fact>{b.dishes.length ? <Fact name="Dishes">{b.dishes.map(d => d.name).join(', ')}</Fact> : null}<Fact name="Length">{`${b.hours} hours`}</Fact><Fact name="Where">{`${b.city}, ${b.state}`}</Fact></Panel>
   const together = b.group && !b.group.taken ? <T soft>{cook ? `${b.with} asked ${b.group.cooks} cooks. The first to accept gets the visit.` : `You asked ${b.group.cooks} cooks. The first to accept gets the visit.`}</T> : null
   const costs = cook ? <Costs b={b} /> : null
+  if (b.status === 'cancelled' && b.payment?.for === 'late') return <Stack><T size="heading">This visit was cancelled</T><T>{cook ? `${b.with} cancelled late, so you get ${dollars(b.payment.cents)}.` : `You cancelled late, so ${dollars(b.payment.cents)} goes to your cook.`}</T><T bold bad={b.payment.status === 'failed'}>{b.payment.status === 'paid' ? 'Paid' : b.payment.status === 'failed' ? (cook ? 'The client has to try the payment again' : 'Your payment didn’t go through') : 'Being charged'}</T>{!cook && b.payment.status === 'failed' ? <Row><Button kind="main" label="Pay another way" onPress={() => go.push({ pathname: '/pay/[id]', params: { id: b.id } })} /></Row> : null}</Stack>
   if (b.slot) return <Stack><T size="heading">{longSlot(b.slot, b.hours)}</T><T>You both agreed this time.</T><Move {...{ b, act, busy }} />{b.status === 'planning' || b.status === 'booked' ? <Length {...{ b, act, busy }} /> : null}{facts}{costs}</Stack>
   if (b.status === 'countered') return (
     <Stack>

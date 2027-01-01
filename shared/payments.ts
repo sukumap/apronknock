@@ -7,6 +7,21 @@
 export const SERVICE_FEE_PERCENT = 0
 export const serviceFee = (cents: number) => Math.round(cents * SERVICE_FEE_PERCENT / 100)
 
+/**
+ * EXAMPLE VALUES, to be decided by the business. When a client cancels a booked visit this many hours or less before it starts,
+ * they pay this part of the cook's price, and all of it goes to the cook. 0 percent turns it off.
+ * Each booking keeps the rule it was booked with, so a change here only counts for new bookings.
+ */
+export const LATE_CANCEL_HOURS = 24
+export const LATE_CANCEL_PERCENT = 50
+/** Shows a note that the amount isn't final. Set it to false once it is decided. */
+export const LATE_CANCEL_IS_EXAMPLE = true
+export const lateCents = (cookCents: number) => Math.round(cookCents * LATE_CANCEL_PERCENT / 100)
+
+/** What a client can tap as a tip, in percent of the cook's price, and the limits for an amount of their own. */
+export const TIP_PERCENTS = [10, 15, 20]
+export const MIN_TIP = 100, MAX_TIP = 50_000
+
 /** `practice` moves no money and never asks for card details. `off` means the pair agrees how to pay themselves. */
 export type PayMode = 'practice' | 'off'
 export type PayKind = 'card' | 'apple' | 'google' | 'paypal' | 'bank' | 'declined'
@@ -23,6 +38,9 @@ export const payLabel = (k: PayKind) => PAY_KINDS.find(x => x.kind === k)!.label
 /** saved: charged after the visit. due: being charged now. */
 export type PayStatus = 'saved' | 'due' | 'paid' | 'failed'
 export interface PayMethod { id: number; kind: PayKind; label: string }
-export interface Payment { cents: number; status: PayStatus; method: string; at: string }
-export interface PaymentLine extends Payment { bookingId: number; with: string; slot: string | null }
+/** visit: the visit itself. late: for the cook, after a late cancellation. */
+export type PayFor = 'visit' | 'late'
+export interface Tip { cents: number; status: PayStatus }
+export interface Payment { for: PayFor; cents: number; status: PayStatus; method: string; at: string }
+export interface PaymentLine extends Omit<Payment, 'for'> { for: PayFor | 'tip'; bookingId: number; with: string; slot: string | null }
 export interface Payments { mode: PayMode; methods: PayMethod[]; payments: PaymentLine[] }

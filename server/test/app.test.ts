@@ -3,8 +3,9 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { aisleOf, byAisle, LATE_CANCEL_HOURS, lateCents, ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
+import { chargeDue, practice } from '../src/payments.ts'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
 import { sendWaiting } from '../src/email.ts'
@@ -844,4 +845,76 @@ test('alerts have a page of their own, follow each person’s choice, and remind
   const noon = new Date(`${slotDate(localNow(b.zone))}T17:30:00Z`)
   remind(db, noon); remind(db, noon)
   assert.equal((await texts('sam')).filter((t: string) => t.startsWith('Today is the last day to eat')).length, 1)
+})
+
+const soon = (b: Booking, hours: number) => db.run('UPDATE bookings SET slot=? WHERE id=?', localNow(b.zone, new Date(Date.now() + hours * 3_600_000)), b.id)
+const see = (who: string, b: Booking) => ok(who, 'GET', `/bookings/${b.id}`) as Promise<Booking>
+
+test('a client who cancels late pays the cook, and nobody else does', async () => {
+  let b = await booked()
+  const earned = (await ok('rosa', 'GET', '/me/earnings')).all.cents, half = lateCents(b.rateCents * b.hours)
+  assert.deepEqual(b.late, { hours: LATE_CANCEL_HOURS, cents: half, now: false })
+  soon(b, 5)
+  // A small change first doesn't help.
+  b = await act('sam', b, 'servings', { id: b.dishes[0]!.id, servings: 6 })
+  assert.equal(b.late!.now, true)
+  assert.match(await fails(409, 'sam', 'POST', `/bookings/${b.id}/cancel`), /Confirm/)
+  assert.match(await fails(409, 'sam', 'POST', `/me/payments/methods/${await wallet()}/remove`), /./)
+  b = await act('sam', b, 'cancel', { sure: true })
+  assert.equal(b.payment!.for, 'late')
+  await chargeDue(db, practice)
+  assert.deepEqual([(await see('rosa', b)).payment!.status, (await see('rosa', b)).payment!.cents], ['paid', half])
+  assert.equal((await ok('rosa', 'GET', '/me/earnings')).lateCents, half)
+  assert.equal((await ok('rosa', 'GET', '/me/earnings')).all.cents, earned, 'it is not a finished visit')
+  assert.equal((await ok('sam', 'GET', '/me/payments')).payments[0].for, 'late')
+})
+
+test('cancelling is free in time, for a cook, after the cook changed the plan, and when the cook didn’t come', async () => {
+  const free = async (b: Booking, who = 'sam') => { await act(who, b, 'cancel'); assert.equal((await see('sam', b)).payment, null) }
+  let b = await booked(); await free(b)
+  b = await booked(); soon(b, 5); await free(b, 'rosa')
+  b = await booked(); soon(b, 5); b = await act('rosa', b, 'servings', { id: b.dishes[0]!.id, servings: 6 }); await free(b)
+  b = await booked(); soon(b, -1); assert.equal((await see('sam', b)).late!.now, false); await free(b)
+  b = await booked(); soon(b, 1); await act('sam', b, 'report', { body: 'This is somebody else.' }); await free(b)
+})
+
+test('a late payment that fails can be paid another way, and an account can’t be deleted to avoid it', async () => {
+  let b = await booked()
+  db.run(`UPDATE bookings SET late_method=(SELECT id FROM pay_methods WHERE id=?) WHERE id=?`, await wallet('declined'), b.id)
+  soon(b, 5)
+  assert.match(await fails(409, 'sam', 'POST', '/me/delete', { password: DEMO_PASSWORD }), /very soon/)
+  b = await act('sam', b, 'cancel', { sure: true })
+  await chargeDue(db, practice)
+  assert.equal((await see('sam', b)).payment!.status, 'failed')
+  const cents = (await see('sam', b)).payment!.cents
+  await act('sam', b, 'pay', { method: await wallet() })
+  await chargeDue(db, practice)
+  const p = (await see('sam', b)).payment!
+  assert.deepEqual([p.for, p.status, p.cents], ['late', 'paid', cents])
+})
+
+test('a tip is up to the client, goes to the cook once, and can be tried again', async () => {
+  let b = await booked()
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
+  b = await finish(b)
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
+  await fails(400, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 50, method: await wallet() })
+  b = await act('sam', b, 'tip', { cents: 1500, method: await wallet('declined') })
+  await chargeDue(db, practice)
+  assert.deepEqual((await see('sam', b)).tip, { cents: 1500, status: 'failed' })
+  await act('sam', b, 'tip', { cents: 2000, method: await wallet() })
+  await chargeDue(db, practice)
+  assert.deepEqual((await see('rosa', b)).tip, { cents: 2000, status: 'paid' })
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
+  assert.equal((await ok('rosa', 'GET', '/me/earnings')).tipCents, 2000)
+  assert.deepEqual((await ok('rosa', 'GET', '/me/payments')).payments.map((p: any) => p.for).sort(), ['tip', 'visit'])
+  assert.ok((await ok('rosa', 'GET', '/me/notices')).list.some((n: any) => /left you a tip/.test(n.text)))
+})
+
+test('the shopping list follows the aisles of a store', () => {
+  const other = [...new Set(MENU.flatMap(d => d.ingredients))].filter(i => aisleOf(i) === 'Other')
+  assert.deepEqual(other, [], 'every ingredient on the menu has an aisle')
+  const want = { Eggplants: 'Fruit and vegetables', Eggs: 'Milk, cheese and eggs', 'Coconut milk': 'Cans, jars and sauces', 'Fish sauce': 'International foods', 'Peanut butter': 'Cans, jars and sauces', 'Green beans': 'Fruit and vegetables', 'Something new': 'Other' }
+  for (const [name, aisle] of Object.entries(want)) assert.equal(aisleOf(name), aisle, name)
+  assert.deepEqual(byAisle([{ name: 'Milk' }, { name: 'Lemons' }, { name: 'Feta' }]), [['Fruit and vegetables', [{ name: 'Lemons' }]], ['Milk, cheese and eggs', [{ name: 'Milk' }, { name: 'Feta' }]]])
 })

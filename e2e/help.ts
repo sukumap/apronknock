@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { localNow } from '@cook/shared'
+import { CHECKLIST, localNow } from '@cook/shared'
 import { expect } from '@playwright/test'
 import type { APIRequestContext, Browser, Page } from '@playwright/test'
 
@@ -46,6 +46,11 @@ export async function bookedVisit(r: APIRequestContext, client: string, cookName
   const pay = await api(r, client, 'get', '/me/payments'), method = pay.methods[0] ?? (await api(r, client, 'post', '/me/payments/methods', { kind: 'card' })).methods[0]
   await go(client, 'book', { terms: b.terms, method: method.id })
   return { id: b.id, cookId: cook.id, slot: b.slot }
+}
+/** The cook ticks the list for leaving and finishes the visit, which must have started. */
+export async function finishVisit(r: APIRequestContext, cook: string, id: number) {
+  for (const c of CHECKLIST.filter(c => c.stage === 'finish')) await api(r, cook, 'post', `/bookings/${id}/check`, { key: c.key, on: true })
+  await api(r, cook, 'post', `/bookings/${id}/complete`)
 }
 /** Moves a visit to this hour or a number of hours from it, because people can only book from tomorrow on. */
 export function setHour(id: number | string, zone: string, hours = 0): string {

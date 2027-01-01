@@ -17,6 +17,7 @@ export default function Earnings() {
       {!e ? <Waiting error={error} retry={load} /> : <>
         {e.mode === 'practice' ? <Panel><T bold>Practice mode</T><T>No real money moves yet, so these amounts show what you would have been paid.</T></Panel> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{big('Coming up', e.ahead.cents, e.ahead.visits)}{big('This month', e.month.cents, e.month.visits)}{big('All finished visits', e.all.cents, e.all.visits)}</View>
+        {e.tipCents || e.lateCents ? <T>{[e.tipCents && `${dollars(e.tipCents)} in tips`, e.lateCents && `${dollars(e.lateCents)} for late cancellations`].filter(Boolean).join(' and ')} on top of that.</T> : null}
         {e.waiting ? <T>{dollars(e.waiting)} is for finished visits that aren’t paid yet.</T> : null}
         {e.next ? <Panel><T bold>Your next visit</T><T>{longSlot(e.next.slot, e.next.hours)}, with {e.next.with}. You earn {dollars(e.next.cents)}.</T><Row><Button label="Open the visit" onPress={() => go.push({ pathname: '/visits/[id]', params: { id: e.next!.id } })} /></Row></Panel> : null}
         {e.months.length ? <Stack>

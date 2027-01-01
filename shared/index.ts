@@ -9,9 +9,10 @@ import type { VisitReview } from './reviews.ts'
 export { reheating } from './labels.ts'
 export { AVOID_NOTE, dishWarning, mayContain, planWarnings, shortWarning } from './avoid.ts'
 export type { Avoiding } from './avoid.ts'
+export { AISLES, aisleOf, byAisle } from './aisles.ts'
 export * from './costs.ts'
 export * from './payments.ts'
-import type { PayMode, Payment } from './payments.ts'
+import type { PayMode, Payment, Tip } from './payments.ts'
 /** Rules and types used by the server, the website and the phone apps. */
 
 /** The name people see. The phone apps also read it from app/app.json. */
@@ -254,7 +255,9 @@ export interface Booking extends BookingSummary {
   review: VisitReview | null
   /** What the client pays in total. */
   totalCents: number
-  payMode: PayMode; payment: Payment | null
+  payMode: PayMode; payment: Payment | null; tip: Tip | null
+  /** What the client pays the cook for cancelling within `hours` of the start. `now` when it is already that late. */
+  late: { hours: number; cents: number; now: boolean } | null
   regular: Regular | null
   /** A new time someone suggested for a visit that already has one. */
   move: { slot: Slot; by: Role } | null
@@ -283,6 +286,8 @@ export interface Earnings {
   mode: PayMode; all: { visits: number; cents: number }; month: { visits: number; cents: number }; ahead: { visits: number; cents: number }
   /** Finished visits whose payment hasn't come through. */
   waiting: number
+  /** Tips and payments for late cancellations that came through. They are not in the amounts above. */
+  tipCents: number; lateCents: number
   next: { id: number; slot: Slot; hours: number; with: string; cents: number } | null
   months: { month: string; visits: number; cents: number; miles: number; carCents: number; keepCents: number }[]
 }

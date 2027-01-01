@@ -87,7 +87,7 @@ The photos for the shared menu are in `app/assets/dishes`. They come from Wikime
 
 These need a decision, an account or a lawyer, so they are not in this version:
 
-- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. Decide on the company, the service fee, the cancellation rule, refunds and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
+- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. **The late-cancellation rule (50% of the cook's price within 24 hours) is an example.** Change `LATE_CANCEL_HOURS` and `LATE_CANCEL_PERCENT` in `shared/payments.ts`, and set `LATE_CANCEL_IS_EXAMPLE` to false when it is decided. Decide on the company, the service fee, refunds (also for emergencies), who pays the card fee on tips, and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
 - **Reviews.** A review shows straight away. Cooks can answer it in public or ask the team to look at it, and the team page can hide it for a reason from `shared/reviews.ts`. That list follows the US rule on consumer reviews (16 CFR 465.7), which doesn't let a business hide reviews for being negative. Decide who looks at the Reviews tab, and have a lawyer check the list.
 - **Questions and answers.** `app/src/app/faq.tsx` says that insurance and licences aren’t settled. Update it when they are.
 - **Background checks.** Order them in the screening company's own dashboard. The team page records only the outcome.

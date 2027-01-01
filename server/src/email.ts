@@ -12,6 +12,7 @@ const EVENTS: Record<string, (who: string) => string> = {
   acceptCounter: w => `${w} accepted the time you suggested`, refuseCounter: w => `${w} can’t make the time you suggested`, decline: w => `${w} can’t take your visit`,
   cancel: w => `${w} cancelled your visit`, book: w => `${w} booked the visit`, complete: w => `Your visit with ${w} is finished`,
   onWay: w => `${w} is on the way to you`, arrive: w => `${w} arrived`, leave: w => `${w} left. Your food is in the fridge`,
+  tip: w => `${w} left you a tip`,
   taken: () => 'Another cook took a visit you were asked for',
   move: w => `${w} wants to move your visit`, acceptMove: w => `${w} agreed to the new time`, refuseMove: w => `Your visit with ${w} stays at the same time`, review: w => `${w} left you a review`, replyReview: w => `${w} answered your review`,
   reviewHidden: () => 'Our team hid your review. Open the visit to see why', reviewShown: () => 'Your review can be read by everyone again', reviewKept: () => 'Our team looked at a review you asked about, and it stays',

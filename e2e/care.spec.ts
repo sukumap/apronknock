@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PHONE, api, as, bookedVisit, button, fits, setHour, shot } from './help.ts'
+import { PHONE, api, as, bookedVisit, button, finishVisit, fits, setHour, shot } from './help.ts'
 
 test('a cook answers a review and asks about it, and the team decides', async ({ browser, request }) => {
   const id = (await api(request, 'chris', 'get', '/bookings')).find((b: { with: string; status: string }) => b.with === 'Arjun S.' && b.status === 'completed').id
@@ -55,14 +55,14 @@ test('the client sees who is coming, and the cook checks in and out', async ({ b
   await fits(team); await shot(team, 'team-today')
   await button(cook, 'Check out').click()
   await expect(cook.getByText(/^You checked out, /)).toBeVisible()
-  await api(request, 'chris', 'post', `/bookings/${v.id}/cancel`)
+  await api(request, 'chris', 'post', `/bookings/${v.id}/cancel`, { sure: true })
 })
 
 test('new alerts are counted at the top, and opening the page reads them', async ({ browser, request }) => {
   const wei = (await api(request, 'mei', 'get', '/cooks')).find((c: { name: string }) => c.name === 'Wei L.'), t = await api(request, 'mei', 'post', '/talks', { cookId: wei.id, body: 'Do you cook for eight people?' })
   const p = await as(browser, request, 'wei', PHONE)
   await p.goto('/visits')
-  await p.getByRole('link', { name: /^Alerts, \d+ new/ }).click()
+  await p.getByRole('link', { name: /^Alerts \d+ new/ }).click()
   await expect(p.getByText('New: Mei T. asked you a question')).toBeVisible()
   await expect(p.getByRole('link', { name: 'Alerts', exact: true })).toBeVisible()
   await p.getByRole('checkbox', { name: 'Messages' }).click()
@@ -71,4 +71,48 @@ test('new alerts are counted at the top, and opening the page reads them', async
   await p.getByRole('checkbox', { name: 'Messages' }).click()
   await p.getByText('Mei T. asked you a question').first().click()
   await expect(p).toHaveURL(new RegExp(`/questions/${t.id}`))
+})
+
+test('cancelling late shows what it costs, and the cook gets it', async ({ browser, request }) => {
+  const v = await bookedVisit(request, 'chris', 'Daniel P.', 2), zone = (await api(request, 'chris', 'get', `/bookings/${v.id}`)).zone
+  const p = await as(browser, request, 'chris', PHONE)
+  await p.goto(`/visits/${v.id}`)
+  await button(p, 'Cancel this visit').click()
+  await expect(p.getByText(/^You can cancel for free until 24 hours before the visit\./)).toBeVisible()
+  await button(p, 'Keep the visit').click()
+  setHour(v.id, zone, 6)
+  await p.reload()
+  await button(p, 'Cancel this visit').click()
+  await expect(p.getByText(/^It starts in less than 24 hours, so you pay \$/)).toBeVisible()
+  await fits(p); await shot(p, 'late-cancel')
+  await button(p, /^Cancel and pay \$/).click()
+  await expect(p.getByText(/^You cancelled late, so \$/)).toBeVisible()
+  await expect(p.getByText('Paid', { exact: true })).toBeVisible({ timeout: 10_000 })
+  await shot(p, 'late-cancelled')
+  const cook = await as(browser, request, 'daniel', PHONE)
+  await cook.goto('/payments')
+  await expect(cook.getByText(/, cancelled late$/).first()).toBeVisible()
+  await fits(cook); await shot(cook, 'late-cook')
+})
+
+test('the shopping list is ticked off in the store, and a tip comes after the visit', async ({ browser, request }) => {
+  const v = await bookedVisit(request, 'chris', 'Daniel P.', 3), b = await api(request, 'chris', 'get', `/bookings/${v.id}`)
+  const p = await as(browser, request, 'chris', PHONE)
+  await p.goto(`/shopping/${v.id}`)
+  await expect(p.getByText(/^0 of \d+ things bought$/)).toBeVisible()
+  await p.getByRole('checkbox').first().click()
+  await expect(p.getByText(/^1 of \d+ things bought$/)).toBeVisible()
+  await fits(p); await shot(p, 'shopping-aisles')
+  setHour(v.id, b.zone)
+  await finishVisit(request, 'daniel', v.id)
+  await p.goto(`/visits/${v.id}`)
+  await button(p, 'Leave Daniel P. a tip').click()
+  await fits(p); await shot(p, 'tip')
+  await p.getByRole('group', { name: 'Amount' }).getByRole('button').first().click()
+  await button(p, /^Give \$/).click()
+  await expect(p.getByText(/^You left Daniel P\. a tip of \$/)).toBeVisible({ timeout: 10_000 })
+  const cook = await as(browser, request, 'daniel', PHONE)
+  await cook.goto(`/visits/${v.id}`)
+  await expect(cook.getByText(/^Chris N\. left you a tip of \$/)).toBeVisible()
+  await shot(cook, 'tip-cook')
 })

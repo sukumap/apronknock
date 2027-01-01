@@ -20,7 +20,8 @@ export function earnings(db: Db, cookId: number, mode: PayMode): Earnings {
     row.miles += (c.miles ?? 0) * 2; row.carCents += c.carCents; row.keepCents += c.keepCents
     months.set(m, row)
   }
-  return { mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
+  const got = (sql: string) => Number(db.get(sql, cookId)!.n ?? 0)
+  return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'"), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'"), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
 }
 
 /** How the business is doing, for the team. Only counts, no names. */

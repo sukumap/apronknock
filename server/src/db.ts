@@ -183,8 +183,19 @@ ALTER TABLE bookings ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE bookings ADD COLUMN warned INTEGER NOT NULL DEFAULT 0;
 `
 
+const LATE_AND_TIPS = `
+ALTER TABLE bookings ADD COLUMN late_hours INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN late_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN late_method INTEGER;
+ALTER TABLE payments ADD COLUMN what TEXT NOT NULL DEFAULT 'visit';
+CREATE TABLE tips(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  method_id INTEGER, method TEXT NOT NULL, cents INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('due','paid','failed')),
+  provider_ref TEXT, tries INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

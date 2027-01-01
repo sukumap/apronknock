@@ -41,7 +41,7 @@ function Nav({ bottom }: { bottom?: boolean }) {
 function Bell() {
   const { me } = useSession(), n = useNotices().data?.unread ?? 0, here = usePathname() === '/alerts', c = useTheme()
   if (!me) return null
-  return <Link href="/alerts" asChild><Pressable role="link" aria-label={n ? `Alerts, ${n} new` : 'Alerts'} aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([s.link, { flexDirection: 'row', alignItems: 'center', gap: 7, borderColor: here ? c.saffron : 'transparent' }])}>
+  return <Link href="/alerts" asChild><Pressable role="link" aria-label={n ? `Alerts ${n > 99 ? '99+' : n} new` : 'Alerts'} aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([s.link, { flexDirection: 'row', alignItems: 'center', gap: 7, borderColor: here ? c.saffron : 'transparent' }])}>
     <T bold color="#fff">Alerts</T>{n ? <View style={{ backgroundColor: c.saffron, borderRadius: 11, minWidth: 22, height: 22, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' }}><T bold size="small" maxFontSizeMultiplier={1.2} color={c.onSaffron}>{n > 99 ? '99+' : n}</T></View> : null}
   </Pressable></Link>
 }

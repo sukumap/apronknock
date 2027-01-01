@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MAX_TIP, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, Notices, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
 import { act, cancelAll, costs, list, request, today, view } from './bookings.ts'
@@ -160,7 +160,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
     must(u.role !== 'client' || !db.get(`SELECT 1 FROM payments WHERE client_id=? AND status IN ('due','failed')`, u.id), 'Pay for your last visit first. You can do that on the Payments page.', 409)
     db.tx(() => {
-      cancelAll(db, u.id, u.role)
+      cancelAll(db, u.id, u.role, payMode)
       // Past visits belong to the other person too, so the row stays without anything that identifies its owner.
       db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='', invite=NULL WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
       db.run('DELETE FROM sessions WHERE user_id=?', u.id)
@@ -326,7 +326,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   const owner = oneOf(['client', 'cook'])
   app.post('/api/bookings/:id/:action', { schema: { params: { type: 'object', properties: { ...params.properties, action: str(30) } },
     ...body({ slot, body: str(2000), dish: str(40), stars: int(1, 5), method: { type: 'integer' }, name: str(80), servings: int(1, 60), hours: oneOf(LENGTHS.map(l => l.hours)), id: { type: 'integer' }, ids: list_({ type: 'integer' }, 150), owner,
-      kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, sure: { type: 'boolean' }, terms: { type: 'integer' }, every: oneOf([1, 2]) }, []).schema } },
+      kind: oneOf(['ingredient', 'utensil']), qty: str(60), state: oneOf(['', 'have', 'swapped', 'missing']), key: str(30), on: { type: 'boolean' }, sure: { type: 'boolean' }, cents: int(0, MAX_TIP), terms: { type: 'integer' }, every: oneOf([1, 2]) }, []).schema } },
   async q => {
     const u = user(q, 'client', 'cook')
     act(db, u.id, idOf(q), (q.params as { action: string }).action, q.body as object, payMode)
