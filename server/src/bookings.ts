@@ -406,7 +406,9 @@ export const ACTIONS: Record<string, Rule> = {
     const i = itemIn(db, b, need(a.id, 'item')), qty = need(a.qty, 'amount').trim()
     if (qty === i.qty) return
     db.run('UPDATE items SET qty=? WHERE id=?', qty, i.id)
-    changed(db, b, role)
+    // An amount that was missing only makes the plan clearer, so a booked visit stays booked.
+    if (i.qty || b.status !== 'booked') changed(db, b, role)
+    else note(db, b.id, `${names(db, b)[role]} added an amount. ${i.name}: ${qty}`)
   } },
   addItem: { in: PLAN, run(db, b, role, a) {
     const name = need(a.name, 'item').trim()

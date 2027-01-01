@@ -62,7 +62,7 @@ Each cook chooses the cuisines they are comfortable with. Clients then see every
 
 Ready-made sets of dishes are in `shared/ideas.ts`. The reheating steps on the storage labels are in `shared/labels.ts`.
 
-The shopping list follows the aisles of a store. The words for each aisle are in `shared/aisles.ts`. Sending the list straight to a grocery service needs an agreement with it, so for now people copy it into their store’s app.
+The shopping list follows the aisles of a store. The words for each aisle are in `shared/aisles.ts`. Ideas for things a store didn’t have are in `shared/swaps.ts`. They are common kitchen swaps written by hand, so have a cook read them. Sending the list straight to a grocery service needs an agreement with it, so for now people copy it into their store’s app.
 
 ## What a visit costs the cook
 

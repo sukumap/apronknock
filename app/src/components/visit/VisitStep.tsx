@@ -1,6 +1,7 @@
-import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot } from '@cook/shared'
+import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot, swapsFor } from '@cook/shared'
 import type { CheckStage, Item, PayStatus, Step } from '@cook/shared'
 import { useRouter } from 'expo-router'
+import { useState } from 'react'
 import { Linking, Platform, View } from 'react-native'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
@@ -81,7 +82,20 @@ function Items({ title, items, b, act, busy, tick }: StepProps & { title: string
           {tick ? <Choices small label={i.name} value={i.state || null} onChange={s => { if (!busy) void act('itemState', { id: i.id, state: s === i.state ? '' : s }) }}
               options={i.kind === 'ingredient' ? [{ value: 'have', label: 'Ready' }, { value: 'swapped', label: 'Swapped' }, { value: 'missing', label: 'Can’t get it' }] : [{ value: 'have', label: 'Ready' }]} />
             : i.state && b.status === 'booked' ? <T bold bad={i.state === 'missing'}>{STATES[i.state]}</T> : null}
+          {i.state === 'missing' && i.kind === 'ingredient' && b.status === 'booked' ? <Swaps {...{ i, b, act, busy }} /> : null}
         </View>)) : <T soft>Nothing</T>}
+    </Stack>
+  )
+}
+/** Ideas for something the store didn't have. Anything the person may have to avoid is left out, and the cook has the last word. */
+function Swaps({ i, b, act, busy }: StepProps & { i: Item }) {
+  const [asked, setAsked] = useState(''), ideas = swapsFor(i.name, b).filter(s => !s.risk)
+  if (!ideas.length) return null
+  const question = (s: string) => (b.role === 'cook' ? `I’d use this instead of ${i.name}: ${s}. Is that fine for you?` : `Would this work instead of ${i.name}: ${s}?`)
+  return (
+    <Stack gap={6} style={{ flexBasis: '100%' }}>
+      <T soft size="small">{b.role === 'cook' ? `These often work instead. Ask ${b.with} first:` : 'These often work instead. Ask your cook first:'}</T>
+      {asked ? <T role="status" bold>You asked about: {asked}</T> : <Row>{ideas.map(s => <Button key={s.name} small disabled={busy} label={s.name} hint={`Ask about ${s.name} instead of ${i.name}`} onPress={async () => { if (await act('message', { body: question(s.name) })) setAsked(s.name) }} />)}</Row>}
     </Stack>
   )
 }

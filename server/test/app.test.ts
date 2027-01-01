@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { aisleOf, byAisle, LATE_CANCEL_HOURS, lateCents, ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { swapsFor, aisleOf, byAisle, LATE_CANCEL_HOURS, lateCents, ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { chargeDue, practice } from '../src/payments.ts'
 import { closeOld } from '../src/bookings.ts'
@@ -960,4 +960,17 @@ test('the client is asked for a review once, the evening after', async () => {
   remind(db, new Date(`${today}T17:30:00Z`)); assert.equal(await asks(), 0)
   const evening = new Date(`${today}T23:30:00Z`)
   remind(db, evening); remind(db, evening); assert.equal(await asks(), 1)
+})
+
+test('a missing amount can be filled in without booking again, and swaps leave out what someone avoids', async () => {
+  let b = await booked()
+  const i = b.items.find(x => x.kind === 'ingredient' && !x.qty)!
+  b = await act('rosa', b, 'setQty', { id: i.id, qty: '2 lb' })
+  assert.equal(b.status, 'booked')
+  assert.match(b.messages.at(-1)!.body, /added an amount/)
+  b = await act('rosa', b, 'setQty', { id: i.id, qty: '3 lb' })
+  assert.equal(b.status, 'planning')
+  const risky = swapsFor('Tahini', { allergens: ['Peanuts'], avoid: '' }).filter(s => s.risk).map(s => s.name)
+  assert.deepEqual(risky, ['Smooth peanut butter'])
+  assert.deepEqual(swapsFor('Something new', { allergens: [], avoid: '' }), [])
 })

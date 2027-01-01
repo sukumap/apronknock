@@ -17,7 +17,8 @@ export function ListStep({ b, act, busy }: StepProps) {
     <Stack gap={18}>
       {avoid.box}
       <T size="heading">Who brings what</T>
-      {b.status === 'booked' ? <T soft>Changing this list means you both agree and book again.</T> : null}
+      {b.status === 'booked' ? <T soft>Changing this list means you both agree and book again. Filling in a missing amount doesn’t.</T> : null}
+      {can && b.role === 'cook' && ing.some(i => i.owner === 'client' && !i.qty) ? <T bold>Fill in the amounts, so that {b.with} knows how much to buy.</T> : null}
       <AvoidPanel b={b} />
       {can && ing.length ? <Stack gap={8}>
         <T bold>Who buys the ingredients?</T>
