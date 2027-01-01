@@ -10,7 +10,6 @@ import { TimeStep } from '../../components/visit/TimeStep'
 import { VisitStep } from '../../components/visit/VisitStep'
 import type { StepProps } from '../../components/visit/types'
 import { AvoidPanel } from '../../components/Avoid'
-import { LateRule } from '../../components/Late'
 import { Page } from '../../components/Page'
 import { Button, Choices, Field, Panel, Problem, Row, Stack, T, Waiting } from '../../components/ui'
 import { api } from '../../lib/api'
@@ -72,7 +71,7 @@ function Endings({ b, act, busy }: StepProps) {
   const [open, setOpen] = useState<'' | 'cancel' | 'report'>(''), [text, setText] = useState(''), [sent, setSent] = useState(false)
   const canCancel = OPEN_STATUSES.includes(b.status) && !(b.role === 'cook' && b.status === 'requested')
   const costs = b.role === 'client' && b.late?.now ? b.late.cents : 0
-  if (open === 'cancel' && canCancel) return <Panel><T bold>Cancel this visit?</T><T>{b.with} will see that it is cancelled. You can’t undo this.</T>{costs ? <T bold bad>It starts in less than {b.late!.hours} hours, so you pay {dollars(costs)}. All of it goes to the cook.</T> : b.role === 'cook' && b.status === 'booked' ? <T>{b.with} pays nothing. If you only need another time, ask to move the visit instead.</T> : null}{b.late && b.role === 'client' ? <LateRule late={b.late} role="client" name={b.with} /> : null}<Row><Button kind="bad" busy={busy} label={costs ? `Cancel and pay ${dollars(costs)}` : 'Yes, cancel it'} onPress={() => { void act('cancel', costs ? { sure: true } : {}); setOpen('') }} /><Button label="Keep the visit" onPress={() => setOpen('')} /></Row></Panel>
+  if (open === 'cancel' && canCancel) return <Panel><T bold>Cancel this visit?</T><T>{b.with} will see that it is cancelled. You can’t undo this.</T>{costs ? <T bold bad>It starts in less than {b.late!.hours} hours, so you pay {dollars(costs)}. All of it goes to the cook.</T> : b.role === 'cook' && b.status === 'booked' ? <T>{b.with} pays nothing. If you only need another time, ask to move the visit instead.</T> : null}{b.late && b.role === 'client' && !costs ? <T>You pay nothing for this.</T> : null}<Row><Button kind="bad" busy={busy} label={costs ? `Cancel and pay ${dollars(costs)}` : 'Yes, cancel it'} onPress={() => { void act('cancel', costs ? { sure: true } : {}); setOpen('') }} /><Button label="Keep the visit" onPress={() => setOpen('')} /></Row></Panel>
   if (open === 'report') return (
     <Panel>
       <Field label="What went wrong?" value={text} onChangeText={setText} multiline maxLength={2000} help={`Only our team sees this, not ${b.with}. If someone is in danger, call 911 first.`} />

@@ -1,10 +1,12 @@
 import { CHECKLIST, dollars, eatBy, localNow, longDate, longSlot } from '@cook/shared'
 import type { CheckStage, Item, PayStatus, Step } from '@cook/shared'
 import { useRouter } from 'expo-router'
-import { View } from 'react-native'
+import { Linking, Platform, View } from 'react-native'
 import { useSession } from '../../lib/session'
 import { useTheme } from '../../lib/theme'
 import { Button, Choices, Fact, Panel, Row, Stack, T, Tick } from '../ui'
+import { LateRule } from '../Late'
+import { calendarFile, saveFile } from '../../lib/files'
 import { Arrival } from './Arrival'
 import { TipForm } from './TipForm'
 import { RegularVisits } from './RegularVisits'
@@ -41,6 +43,11 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
         <Fact name={cook ? 'You earn' : 'Price'}>{`${dollars(cook ? b.rateCents * b.hours : b.totalCents)} for ${b.hours} hours${cookShops ? ', plus the grocery receipt' : ''}`}</Fact>
         {b.payMode === 'off' ? <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T> : b.payment ? <Fact name="Payment">{PAY[b.payment.status](b.payment.method)}</Fact> : null}
       </Panel>
+      {going && b.slot ? <Row>
+        {cook && b.street ? <Button label="Directions" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(b.street!)}`)} /> : null}
+        {Platform.OS === 'web' ? <Button label="Add to my calendar" onPress={() => saveFile(`visit-${b.slot!.slice(0, 10)}.ics`, 'text/calendar', calendarFile(b))} /> : null}
+      </Row> : null}
+      {going && b.late ? <View><LateRule late={b.late} role={b.role} name={b.with} /></View> : null}
       {b.status === 'planning' ? (cook ? <T soft>{agreed ? `Waiting for ${b.with} to book.` : 'The client books once you both agree to the list.'}</T>
         : !agreed ? <Stack gap={8}><T>You can book once you both agree to the list of who brings what.</T><Row><Button label="Open the list" onPress={() => open('supplies')} /></Row></Stack>
         : noAddress ? <Stack gap={8}><T>Add your street address so {b.with} can find you. Only a cook with a booked visit sees it.</T><Row><Button kind="main" label="Add my address" onPress={() => go.push('/account')} /></Row></Stack>
@@ -49,6 +56,7 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       {b.slot && b.dishes.length && (b.status === 'booked' || b.status === 'completed') ? <Row><Button label="Storage labels to print" onPress={() => go.push({ pathname: '/labels/[id]', params: { id: b.id } })} /></Row> : null}
       {b.items.some(i => i.owner === b.role && i.kind === 'ingredient') && b.status !== 'completed' ? <Row><Button label="Shopping list to print or send" onPress={() => go.push({ pathname: '/shopping/[id]', params: { id: b.id } })} /></Row> : null}
       <Items title={cook ? 'You bring' : 'You have ready'} items={mine} {...{ b, act, busy }} tick={going} />
+      {going && mine.filter(i => i.state === '').length > 1 ? <Row><Button busy={busy} label="I have all of it" onPress={() => act('allReady')} /></Row> : null}
       <Items title={cook ? `${b.with} has ready` : `${b.with} brings`} items={theirs} {...{ b, act, busy }} />
       {going ? (['before', 'arrival', 'finish'] as const).map(stage => {
         const lines = CHECKLIST.filter(x => x.stage === stage && x.who === b.role)

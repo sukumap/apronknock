@@ -19,7 +19,7 @@ import { Oops, must } from './errors.ts'
 import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 import { inviteOf, inviterId, inviterName } from './invites.ts'
-import { earnings, teamNumbers } from './numbers.ts'
+import { earningLines, earnings, teamNumbers } from './numbers.ts'
 import { placeOf } from './places.ts'
 import { remind } from './reminders.ts'
 import { askReset, finishReset } from './reset.ts'
@@ -70,7 +70,8 @@ export async function buildApp(db: Db, o: Options = {}) {
   const app = Fastify({ logger: o.log ? { level: 'warn' } : false, trustProxy: o.trustProxy ?? false, bodyLimit: 100_000,
     ajv: { customOptions: { removeAdditional: false, coerceTypes: true } } })
   if (o.origins?.length) await app.register(cors, { origin: o.origins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] })
-  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', errorResponseBuilder: () => new Oops(429, 'Too many tries. Wait a minute and try again.') })
+  // The website's own files don't count: one page loads dozens of them, and a whole office can share one address.
+  await app.register(rateLimit, { max: 600, timeWindow: '1 minute', allowList: q => q.method === 'GET' && /^\/(_expo|assets)\//.test(q.url), errorResponseBuilder: () => new Oops(429, 'Too many tries. Wait a minute and try again.') })
   const payMode = o.practicePayments === false ? 'off' : 'practice'
   const mail = () => { if (o.mailer) void sendWaiting(db, o.mailer).catch(e => app.log.error(e)) }
   const strict = { config: { rateLimit: { max: o.limitSignIns ?? 10, timeWindow: '1 minute' } } }
@@ -382,6 +383,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   app.get('/api/me/invite', async q => inviteOf(db, user(q, 'client', 'cook').id))
   app.get('/api/invites/:code', { ...strict, schema: { params: { type: 'object', properties: { code: str(40) } } } }, async q => ({ name: inviterName(db, (q.params as { code: string }).code) }))
   app.get('/api/me/earnings', async q => earnings(db, user(q, 'cook').id, payMode))
+  app.get('/api/me/earnings/lines', async q => earningLines(db, user(q, 'cook').id))
   app.get('/api/admin/reports', async q => {
     user(q, 'admin')
     return db.all('SELECT r.id, r.booking_id bookingId, r.talk_id talkId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')

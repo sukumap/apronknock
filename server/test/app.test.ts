@@ -867,6 +867,9 @@ test('a client who cancels late pays the cook, and nobody else does', async () =
   assert.equal((await ok('rosa', 'GET', '/me/earnings')).lateCents, half)
   assert.equal((await ok('rosa', 'GET', '/me/earnings')).all.cents, earned, 'it is not a finished visit')
   assert.equal((await ok('sam', 'GET', '/me/payments')).payments[0].for, 'late')
+  const line = (await ok('rosa', 'GET', '/me/earnings/lines')).at(-1)
+  assert.deepEqual([line.visitCents, line.lateCents, line.miles, line.paid], [0, half, null, true])
+  await fails(403, 'sam', 'GET', '/me/earnings/lines')
 })
 
 test('cancelling is free in time, for a cook, after the cook changed the plan, and when the cook didn’t come', async () => {
@@ -908,6 +911,7 @@ test('a tip is up to the client, goes to the cook once, and can be tried again',
   await fails(409, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
   assert.equal((await ok('rosa', 'GET', '/me/earnings')).tipCents, 2000)
   assert.deepEqual((await ok('rosa', 'GET', '/me/payments')).payments.map((p: any) => p.for).sort(), ['tip', 'visit'])
+  assert.equal((await ok('rosa', 'GET', '/me/earnings/lines')).at(-1).tipCents, 2000)
   assert.ok((await ok('rosa', 'GET', '/me/notices')).list.some((n: any) => /left you a tip/.test(n.text)))
 })
 
@@ -917,4 +921,13 @@ test('the shopping list follows the aisles of a store', () => {
   const want = { Eggplants: 'Fruit and vegetables', Eggs: 'Milk, cheese and eggs', 'Coconut milk': 'Cans, jars and sauces', 'Fish sauce': 'International foods', 'Peanut butter': 'Cans, jars and sauces', 'Green beans': 'Fruit and vegetables', 'Something new': 'Other' }
   for (const [name, aisle] of Object.entries(want)) assert.equal(aisleOf(name), aisle, name)
   assert.deepEqual(byAisle([{ name: 'Milk' }, { name: 'Lemons' }, { name: 'Feta' }]), [['Fruit and vegetables', [{ name: 'Lemons' }]], ['Milk, cheese and eggs', [{ name: 'Milk' }, { name: 'Feta' }]]])
+})
+
+test('one tap marks everything as ready, and keeps the swaps', async () => {
+  let b = await booked()
+  const mine = b.items.filter(i => i.owner === 'client')
+  b = await act('sam', b, 'itemState', { id: mine[0]!.id, state: 'swapped' })
+  b = await act('sam', b, 'allReady')
+  assert.deepEqual(b.items.filter(i => i.owner === 'client').map(i => i.state), ['swapped', ...mine.slice(1).map(() => 'have')])
+  assert.ok(b.items.filter(i => i.owner === 'cook').every(i => i.state === ''))
 })

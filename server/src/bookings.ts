@@ -462,6 +462,8 @@ export const ACTIONS: Record<string, Rule> = {
   } },
 
   /* before, during and after the visit */
+  /** Everything this person brings is there. Swaps stay marked as swaps. */
+  allReady: { in: ['booked'], run(db, b, role) { db.run("UPDATE items SET state='have' WHERE booking_id=? AND owner=? AND state IN ('','missing')", b.id, role) } },
   itemState: { in: ['booked'], run(db, b, role, a) {
     const i = itemIn(db, b, need(a.id, 'item')), state = need(a.state, 'state')
     must(i.owner === role, 'Only the person bringing an item can tick it off.', 403)

@@ -1,5 +1,5 @@
 import { MILE_TENTHS, addDays, localNow, roadMiles, slotDate, visitCosts } from '@cook/shared'
-import type { Earnings, PayMode, TeamNumbers } from '@cook/shared'
+import type { EarningLine, Earnings, PayMode, TeamNumbers } from '@cook/shared'
 import { cookProfile, publicName } from './cooks.ts'
 import type { Db } from './db.ts'
 import { milesBetween } from './places.ts'
@@ -22,6 +22,16 @@ export function earnings(db: Db, cookId: number, mode: PayMode): Earnings {
   }
   const got = (sql: string) => Number(db.get(sql, cookId)!.n ?? 0)
   return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'"), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'"), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
+}
+
+/** Every finished visit and late cancellation, for a cook's own records and tax return. */
+export function earningLines(db: Db, cookId: number): EarningLine[] {
+  const k = db.get('SELECT * FROM cooks WHERE user_id=?', cookId)!
+  return db.all(`SELECT b.slot, b.hours, b.zip, b.rate_cents, b.status, u.name, p.what, p.cents, p.status paid, t.cents tip FROM bookings b JOIN users u ON u.id=b.client_id LEFT JOIN payments p ON p.booking_id=b.id LEFT JOIN tips t ON t.booking_id=b.id AND t.status='paid'
+    WHERE b.cook_id=? AND (b.status='completed' OR p.what='late') ORDER BY b.slot`, cookId).map(b => {
+    const late = b.what === 'late', straight = late ? null : milesBetween(k.zip, b.zip)
+    return { date: slotDate(b.slot), with: publicName(b.name), hours: late ? 0 : b.hours, visitCents: late ? 0 : b.rate_cents * b.hours, lateCents: late ? b.cents : 0, tipCents: b.tip ?? 0, miles: straight === null ? null : roadMiles(straight) * 2, paid: b.paid === 'paid' }
+  })
 }
 
 /** How the business is doing, for the team. Only counts, no names. */

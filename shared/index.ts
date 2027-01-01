@@ -291,6 +291,7 @@ export interface Earnings {
   next: { id: number; slot: Slot; hours: number; with: string; cents: number } | null
   months: { month: string; visits: number; cents: number; miles: number; carCents: number; keepCents: number }[]
 }
+export interface EarningLine { date: string; with: string; hours: number; visitCents: number; lateCents: number; tipCents: number; miles: number | null; paid: boolean }
 export interface TeamNumbers {
   requests: number; planning: number; booked: number; finished: number; lost: { declined: number; cancelled: number; expired: number }
   moneyCents: number; customers: number; repeat: number; regular: number; rating: number | null; reviews: number

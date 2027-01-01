@@ -25,7 +25,7 @@ export function TimeStep({ b, act, busy }: StepProps) {
       {costs}
     </Stack>
   )
-  if (b.status !== 'requested') return <Stack><T size="heading">{b.group?.taken ? 'Another cook accepted this one first' : 'This visit isn’t going ahead'}</T>{b.offered.map(o => <T key={o} soft>{longSlot(o, b.hours)}</T>)}</Stack>
+  if (b.status !== 'requested') return <Stack><T size="heading">{b.group?.taken ? 'Another cook accepted this one first' : 'This visit isn’t going ahead'}</T>{b.offered.map(o => <T key={o} soft>{longSlot(o, b.hours)}</T>)}{cook ? null : <Row><Button kind="main" label="Find another cook" onPress={() => go.push('/cooks')} /></Row>}</Stack>
   if (!cook) return <Stack><T size="heading">You offered</T>{together}{b.offered.map(o => <T key={o} bold>{longSlot(o, b.hours)}</T>)}<T soft>{b.with} will choose one or suggest another. You can message each other in the meantime.</T>{facts}</Stack>
   return (
     <Stack>
