@@ -11,6 +11,8 @@ function findServer() {
   return `http://${host ?? 'localhost'}:3000`
 }
 const SERVER = findServer()
+/** The address of the website, for links people send to each other. */
+export const siteUrl = () => SERVER || (Platform.OS === 'web' ? location.origin : '')
 export const photoUrl = (id: string) => `${SERVER}/api/photos/${id}`
 
 export class ApiError extends Error {

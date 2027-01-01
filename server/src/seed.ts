@@ -17,7 +17,7 @@ const COOKS: { name: string; email: string; city: string; cuisines: string[]; di
       ['Vegetable tacos', ['Taco shells', 'Bell peppers', 'Corn', 'Canned tomatoes'], [], 'tacos', 'Chicken tamale pie'],
       ['Red beans and rice', ['Kidney beans', 'Rice', 'Bell peppers'], [], 'beans-rice', 'Black beans and rice'],
       ['Chicken enchiladas', ['Tortillas', 'Chicken thighs', 'Cheddar', 'Canned tomatoes'], ['Baking dish'], 'enchiladas', 'Vegetable enchiladas']] },
-  { name: 'Imani Kone', email: 'imani@example.com', city: 'Farmington Hills', cuisines: ['African'], diets: ['Halal', 'Dairy-free'], rate: 42, years: 12, travel: 'Farmington Hills, Southfield and Novi', hours: '011001000110101001110',
+  { name: 'Imani Kone', email: 'imani@example.com', city: 'Farmington Hills', cuisines: ['African', 'Caribbean'], diets: ['Halal', 'Dairy-free'], rate: 42, years: 12, travel: 'Farmington Hills, Southfield and Novi', hours: '011001000110101001110',
     bio: 'West African home cooking in family portions. Happy to turn the heat down.', dishes: [
       ['Peanut stew with fish', ['White fish', 'Peanut butter', 'Sweet potatoes', 'Canned tomatoes'], ['Large pot'], 'peanut-stew', 'Peanut chicken stew'],
       ['Jollof rice', ['Rice', 'Canned tomatoes', 'Bell peppers'], ['Large pot'], 'jollof'],
@@ -34,7 +34,7 @@ const COOKS: { name: string; email: string; city: string; cuisines: string[]; di
       ['Vegetable biryani', ['Rice', 'Carrots', 'Green peas', 'Onions'], [], 'biryani', 'Vegetable pulao']] },
   { name: 'Elena Russo', email: 'elena@example.com', city: 'Birmingham', cuisines: ['Italian', 'French', 'Greek'], diets: ['Vegetarian', 'Low-salt'], rate: 44, years: 15, travel: 'Birmingham, Bloomfield Hills and Troy', hours: '010110001011010001110',
     bio: 'Slow sauces and oven dishes. Most of what I make is better the next day.', dishes: [] },
-  { name: 'Daniel Park', email: 'daniel@example.com', city: 'Ann Arbor', cuisines: ['Korean', 'Vietnamese', 'American'], diets: [], rate: 39, years: 6, travel: 'Ann Arbor, Ypsilanti and Canton', hours: '101010100101100110010',
+  { name: 'Daniel Park', email: 'daniel@example.com', city: 'Ann Arbor', cuisines: ['Korean', 'Vietnamese', 'American', 'Japanese'], diets: [], rate: 39, years: 6, travel: 'Ann Arbor, Ypsilanti and Canton', hours: '101010100101100110010',
     bio: 'Noodles, rice bowls and comfort food for families.', dishes: [] },
 ]
 
@@ -85,6 +85,9 @@ export async function newerSamples(db: Db): Promise<boolean> {
   if (!has('rosa')) return false
   let added = false
   for (const [n, [zip, radius]] of Object.entries(AREA)) if (db.run("UPDATE cooks SET zip=?, radius=? WHERE zip='' AND user_id=(SELECT id FROM users WHERE email=?)", zip, radius, `${n}@example.com`).changes) added = true
+  // Two cooks learned another cuisine, so that one request can go to several cooks.
+  for (const [n, was, now] of [['imani', ['African'], ['African', 'Caribbean']], ['daniel', ['Korean', 'Vietnamese', 'American'], ['Korean', 'Vietnamese', 'American', 'Japanese']]] as const)
+    if (db.run('UPDATE cooks SET cuisines=? WHERE cuisines=? AND user_id=(SELECT id FROM users WHERE email=?)', JSON.stringify(now), JSON.stringify(was), `${n}@example.com`).changes) added = true
   for (const c of COOKS) if (c.diets.length && db.run("UPDATE cooks SET diets=? WHERE diets='[]' AND user_id=(SELECT id FROM users WHERE email=?)", JSON.stringify(c.diets), c.email).changes) added = true
   if (has('jordan')) return added
   const pass = await hashPassword(DEMO_PASSWORD)

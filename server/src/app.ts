@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, LENGTHS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MILE_TENTHS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
 import { act, cancelAll, costs, list, request, view } from './bookings.ts'
@@ -18,11 +18,15 @@ import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
 import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
+import { inviteOf, inviterId, inviterName } from './invites.ts'
+import { earnings, teamNumbers } from './numbers.ts'
 import { placeOf } from './places.ts'
 import { askReset, finishReset } from './reset.ts'
 import { topUp } from './series.ts'
 import { robots, seenAt, sitemap, withText } from './share.ts'
 import type { Forecast } from './weather.ts'
+import { MOST_OTHERS, alsoCooks } from './together.ts'
+import type { Wish } from './together.ts'
 import { askCook, readTalk, reportTalk, talk, talks, write } from './talks.ts'
 
 const str = (max: number, min = 0) => ({ type: 'string', maxLength: max, minLength: min })
@@ -106,13 +110,13 @@ export async function buildApp(db: Db, o: Options = {}) {
 
   /* ---------- accounts ---------- */
   app.get('/api/health', async () => ({ ok: !!db.get('SELECT 1 ok') }))
-  app.post('/api/signup', { ...strict, ...body({ role: oneOf(['client', 'cook']), name: str(80, 2), email, password, city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: zipCode }, ['role', 'name', 'email', 'password', 'city', 'state']) }, async q => {
-    const b = q.body as { role: Role; name: string; email: string; password: string; city: string; state: string; zip?: string }
+  app.post('/api/signup', { ...strict, ...body({ role: oneOf(['client', 'cook']), name: str(80, 2), email, password, city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: zipCode, invite: str(40) }, ['role', 'name', 'email', 'password', 'city', 'state']) }, async q => {
+    const b = q.body as { role: Role; name: string; email: string; password: string; city: string; state: string; zip?: string; invite?: string }
     must(b.name.trim().length > 1 && b.city.trim().length > 1, 'Fill in your name and town.')
     const pass = await hashPassword(b.password)
     must(!db.get('SELECT 1 FROM users WHERE email=?', b.email), 'That email already has an account. Sign in instead.', 409)
     const id = db.tx(() => {
-      const id = db.insert('INSERT INTO users(email,pass,role,name) VALUES(?,?,?,?)', b.email.toLowerCase(), pass, b.role, b.name.trim())
+      const id = db.insert('INSERT INTO users(email,pass,role,name,invited_by) VALUES(?,?,?,?,?)', b.email.toLowerCase(), pass, b.role, b.name.trim(), inviterId(db, b.invite))
       if (b.role === 'cook') db.run('INSERT INTO cooks(user_id,city,state,zone,zip) VALUES(?,?,?,?,?)', id, b.city.trim(), b.state, STATES[b.state]!, b.zip ?? '')
       else db.run('INSERT INTO clients(user_id,city,state,zip) VALUES(?,?,?,?)', id, b.city.trim(), b.state, b.zip ?? '')
       return id
@@ -268,6 +272,7 @@ export async function buildApp(db: Db, o: Options = {}) {
     must(!f.zip || placeOf(f.zip), 'We don’t know that ZIP code. Try one nearby.', 404)
     return findCooks(db, f)
   })
+  app.post('/api/cooks/also', body({ cookId: { type: 'integer' }, slots: list_(slot, MAX_OFFERS), hours: oneOf(LENGTHS.map(l => l.hours)), dishes: list_(str(40), MAX_PICKS) }), async q => alsoCooks(db, user(q, 'client').id, q.body as Wish))
   app.get('/api/cooks/:id', { schema: { params, ...query({ zip: zipCode }).schema } }, async q => {
     const c = cookPage(db, idOf(q), false, (q.query as { zip?: string }).zip)
     must(c, 'We couldn’t find that cook.', 404)
@@ -298,7 +303,7 @@ export async function buildApp(db: Db, o: Options = {}) {
 
   /* ---------- visits ---------- */
   app.get('/api/bookings', async q => { const u = user(q, 'client', 'cook'); topUp(db, payMode); return list(db, u.id, u.role) })
-  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' }, hours: oneOf(LENGTHS.map(l => l.hours)) }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
+  app.post('/api/bookings', body({ cookId: { type: 'integer' }, slots: list_(slot, 10), people: int(1, 20), noAllergies: { type: 'boolean' }, allergens: list_(oneOf(ALLERGENS), 9), avoid: str(300), message: str(2000), dishes: list_(str(40), MAX_PICKS), remember: { type: 'boolean' }, hours: oneOf(LENGTHS.map(l => l.hours)), also: list_({ type: 'integer' }, MOST_OTHERS) }, ['cookId', 'slots', 'people', 'noAllergies', 'allergens', 'avoid', 'message']), async q => {
     const u = user(q, 'client')
     const id = request(db, u.id, q.body as NewRequest)
     mail()
@@ -353,6 +358,10 @@ export async function buildApp(db: Db, o: Options = {}) {
     }
     return { id, cook: cookProfile(db, id) }
   })
+  app.get('/api/admin/numbers', async q => { user(q, 'admin'); return teamNumbers(db) })
+  app.get('/api/me/invite', async q => inviteOf(db, user(q, 'client', 'cook').id))
+  app.get('/api/invites/:code', { ...strict, schema: { params: { type: 'object', properties: { code: str(40) } } } }, async q => ({ name: inviterName(db, (q.params as { code: string }).code) }))
+  app.get('/api/me/earnings', async q => earnings(db, user(q, 'cook').id, payMode))
   app.get('/api/admin/reports', async q => {
     user(q, 'admin')
     return db.all('SELECT r.id, r.booking_id bookingId, r.talk_id talkId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')

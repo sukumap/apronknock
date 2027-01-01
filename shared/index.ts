@@ -4,6 +4,7 @@ export type { MenuDish } from './menu.ts'
 import type { MenuDish } from './menu.ts'
 export { IDEAS, ideaOn } from './ideas.ts'
 export type { Idea } from './ideas.ts'
+export { reheating } from './labels.ts'
 export * from './costs.ts'
 export * from './payments.ts'
 import type { PayMode, Payment } from './payments.ts'
@@ -37,6 +38,8 @@ export const START_HOURS = [9, 13, 17] as const
 export const DAYS_AHEAD = 14
 /** How many times a client may offer in one request. */
 export const MAX_OFFERS = 3
+/** How many cooks one request can go to. The first to accept gets the visit. */
+export const MAX_COOKS = 3
 /** How many dishes a client may pick before sending a request, and how many one visit can have. */
 export const MAX_PICKS = 8
 export const MAX_DISHES = 12
@@ -130,7 +133,7 @@ export const bookableDates = (zone: string, at?: Date) =>
   Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(slotDate(localNow(zone, at)), i + 1))
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const WEEKDAYS = DAYS
 export const longDate = (d: string) => `${DAYS[weekday(d)]}, ${MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}`
 export const awayText = (miles: number) => (miles < 2 ? 'close to you' : `about ${miles} miles away`)
@@ -209,7 +212,12 @@ export interface BookingSummary {
   hours: number; city: string; state: string; unread: number; turn: Turn | null
   /** How many weeks lie between regular visits, when this is one of them. */
   every: number | null
+  /** How many cooks got the same request, and whether another one has accepted. */
+  group: { cooks: number; taken: boolean } | null
 }
+/** Another cook who could take the same visit, with the offered times that suit them. */
+export interface AlsoCook { id: number; name: string; face: string | null; rating: Rating | null; miles: number | null; rateCents: number; slots: Slot[]; dishes: string[] }
+export interface Invite { code: string; joined: number; visited: number }
 /** The same visit every week or two. `asked` until the cook agrees. `slot` is the last date that was looked at. */
 export interface Regular { every: number; status: 'asked' | 'on'; slot: Slot; next: Slot | null }
 export interface Booking extends BookingSummary {
@@ -236,6 +244,21 @@ export interface Booking extends BookingSummary {
 /** Questions between a client and a cook before any booking. */
 export interface TalkSummary { id: number; cookId: number; with: string; last: string; mine: boolean; unread: number }
 export interface Talk extends TalkSummary { role: Role; open: boolean; messages: Message[] }
+
+/** What a cook earned. `month` is written "2027-01", and the costs are estimates. */
+export interface Earnings {
+  mode: PayMode; all: { visits: number; cents: number }; month: { visits: number; cents: number }; ahead: { visits: number; cents: number }
+  /** Finished visits whose payment hasn't come through. */
+  waiting: number
+  next: { id: number; slot: Slot; hours: number; with: string; cents: number } | null
+  months: { month: string; visits: number; cents: number; miles: number; carCents: number; keepCents: number }[]
+}
+export interface TeamNumbers {
+  requests: number; planning: number; booked: number; finished: number; lost: { declined: number; cancelled: number; expired: number }
+  moneyCents: number; customers: number; repeat: number; regular: number; rating: number | null; reviews: number
+  clients: number; cooksListed: number; cooksWaiting: number; invited: number; waitlist: number; waitlistStates: { state: string; people: number }[]
+  weeks: { from: string; requests: number; finished: number; people: number }[]
+}
 
 /* ---------- whose turn it is ---------- */
 

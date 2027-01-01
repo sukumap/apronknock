@@ -16,7 +16,7 @@ export default function Account() {
       <T size="title">Your account</T>
       <T soft>{me?.email}</T>
       {me?.client ? <Address key={me.id} me={me} p={me.client} /> : null}
-      {me && me.role !== 'admin' ? <Row><Button label="Payments" onPress={() => go.push('/payments')} /><Button kind="quiet" label="Questions and answers" onPress={() => go.push('/faq')} /></Row> : null}
+      {me && me.role !== 'admin' ? <Row><Button label="Payments" onPress={() => go.push('/payments')} /><Button label="Invite a friend" onPress={() => go.push('/invite')} /><Button kind="quiet" label="Questions and answers" onPress={() => go.push('/faq')} /></Row> : null}
       {me?.client?.household ? <Remembered h={me.client.household} /> : null}
       {me && me.role !== 'admin' ? <Alerts on={me.alerts} /> : null}
       <Password />

@@ -1,6 +1,7 @@
 import { longDate } from '@cook/shared'
 import type { CheckStatus, CookProfile } from '@cook/shared'
 import { useState } from 'react'
+import { Numbers } from '../components/Numbers'
 import { Page } from '../components/Page'
 import { Button, Card, Choices, Fact, Panel, Problem, Row, Stack, T, Tick, Waiting } from '../components/ui'
 import { api } from '../lib/api'
@@ -14,15 +15,15 @@ const CHECKS: { value: CheckStatus; label: string }[] = [
   { value: 'none', label: 'Not ordered' }, { value: 'ordered', label: 'Ordered' }, { value: 'clear', label: 'Clear' }, { value: 'review', label: 'Needs review' }, { value: 'notice_sent', label: 'First notice sent' }, { value: 'rejected', label: 'Not approved' },
 ]
 export default function Admin() {
-  const { me } = useSession(), on = me?.role === 'admin', [tab, setTab] = useState<'cooks' | 'reports' | 'waitlist'>('cooks')
+  const { me } = useSession(), on = me?.role === 'admin', [tab, setTab] = useState<'numbers' | 'cooks' | 'reports' | 'waitlist'>('numbers')
   const cooks = useLoad<Entry[]>(on ? '/admin/cooks' : null, 30_000), reports = useLoad<Report[]>(on ? '/admin/reports' : null, 30_000), list = useLoad<Waiter[]>(on ? '/admin/waitlist' : null, 30_000), a = useAction()
   const waiting = reports.data?.filter(r => !r.resolved).length ?? 0
   return (
     <Page title="Team" role="admin">
       <T size="title">Team</T>
-      <Choices label="Show" value={tab} onChange={setTab} options={[{ value: 'cooks', label: 'Cooks' }, { value: 'reports', label: waiting ? `Reports (${waiting})` : 'Reports' }, { value: 'waitlist', label: list.data?.length ? `Waitlist (${list.data.length})` : 'Waitlist' }]} />
+      <Choices label="Show" value={tab} onChange={setTab} options={[{ value: 'numbers', label: 'Numbers' }, { value: 'cooks', label: 'Cooks' }, { value: 'reports', label: waiting ? `Reports (${waiting})` : 'Reports' }, { value: 'waitlist', label: list.data?.length ? `Waitlist (${list.data.length})` : 'Waitlist' }]} />
       <Problem text={a.error} />
-      {tab === 'cooks' ? !cooks.data ? <Waiting error={cooks.error} retry={cooks.load} /> : <>
+      {tab === 'numbers' ? <Numbers /> : tab === 'cooks' ? !cooks.data ? <Waiting error={cooks.error} retry={cooks.load} /> : <>
         <Panel><T>Order each check in the screening company’s dashboard and record only the outcome here. Never paste a report or a Social Security number into this app.</T></Panel>
         {cooks.data.map(k => <CookCard key={k.id} k={k} busy={a.busy} save={more => void a.run(async () => { await api('PATCH', `/admin/cooks/${k.id}`, more); await cooks.load() })} />)}
       </> : tab === 'waitlist' ? !list.data ? <Waiting error={list.error} retry={list.load} /> : <Waitlist list={list.data} busy={a.busy} remove={id => void a.run(async () => { await api('POST', `/admin/waitlist/${id}/remove`); await list.load() })} />

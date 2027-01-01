@@ -11,6 +11,7 @@ import type { StepProps } from './types'
 export function TimeStep({ b, act, busy }: StepProps) {
   const c = useTheme(), cook = b.role === 'cook', [other, setOther] = useState<string | null>(null)
   const facts = <Panel><Fact name="Cooking for">{`${b.people} ${b.people === 1 ? 'person' : 'people'}`}</Fact><Fact name="Avoid">{avoiding(b)}</Fact>{b.dishes.length ? <Fact name="Dishes">{b.dishes.map(d => d.name).join(', ')}</Fact> : null}<Fact name="Length">{`${b.hours} hours`}</Fact><Fact name="Where">{`${b.city}, ${b.state}`}</Fact></Panel>
+  const together = b.group && !b.group.taken ? <T soft>{cook ? `${b.with} asked ${b.group.cooks} cooks. The first to accept gets the visit.` : `You asked ${b.group.cooks} cooks. The first to accept gets the visit.`}</T> : null
   const costs = cook ? <Costs b={b} /> : null
   if (b.slot) return <Stack><T size="heading">{longSlot(b.slot, b.hours)}</T><T>You both agreed this time.</T><Move {...{ b, act, busy }} />{b.status === 'planning' || b.status === 'booked' ? <Length {...{ b, act, busy }} /> : null}{facts}{costs}</Stack>
   if (b.status === 'countered') return (
@@ -22,11 +23,12 @@ export function TimeStep({ b, act, busy }: StepProps) {
       {costs}
     </Stack>
   )
-  if (b.status !== 'requested') return <Stack><T size="heading">This visit isn’t going ahead</T>{b.offered.map(o => <T key={o} soft>{longSlot(o, b.hours)}</T>)}</Stack>
-  if (!cook) return <Stack><T size="heading">You offered</T>{b.offered.map(o => <T key={o} bold>{longSlot(o, b.hours)}</T>)}<T soft>{b.with} will choose one or suggest another. You can message each other in the meantime.</T>{facts}</Stack>
+  if (b.status !== 'requested') return <Stack><T size="heading">{b.group?.taken ? 'Another cook accepted this one first' : 'This visit isn’t going ahead'}</T>{b.offered.map(o => <T key={o} soft>{longSlot(o, b.hours)}</T>)}</Stack>
+  if (!cook) return <Stack><T size="heading">You offered</T>{together}{b.offered.map(o => <T key={o} bold>{longSlot(o, b.hours)}</T>)}<T soft>{b.with} will choose one or suggest another. You can message each other in the meantime.</T>{facts}</Stack>
   return (
     <Stack>
       <T size="heading">Which of these times works?</T>
+      {together}
       <View>{b.offered.map(o => <Row key={o} style={{ flexWrap: 'nowrap', justifyContent: 'space-between', paddingVertical: 9, borderBottomWidth: 1.5, borderColor: c.line }}><T style={{ flexShrink: 1 }}>{longSlot(o, b.hours)}</T><Button kind="main" busy={busy} label="Choose" hint={`Choose ${longSlot(o, b.hours)}`} onPress={() => act('accept', { slot: o })} /></Row>)}</View>
       {facts}
       {costs}

@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, test } from 'node:test'
-import { CHECKLIST, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
+import { CHECKLIST, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
@@ -664,4 +664,61 @@ test('every meal idea uses one cuisine and fits its visit', () => {
   }
   assert.equal(new Set(IDEAS.map(x => x.key)).size, IDEAS.length)
   assert.equal(mealCents(11400, 4, 3), 710)
+})
+
+test('a cook sees what they earned, and the team sees only numbers', async () => {
+  const b = await booked(), before = await ok('rosa', 'GET', '/me/earnings')
+  assert.equal(before.ahead.cents, b.rateCents * b.hours)
+  assert.equal(before.next.id, b.id)
+  db.run(`UPDATE bookings SET status='completed', slot=? WHERE id=?`, `${addDays(slotDate(localNow('America/New_York')), -1)}T09`, b.id)
+  const e = await ok('rosa', 'GET', '/me/earnings')
+  assert.equal(e.all.visits, before.all.visits + 1)
+  assert.equal(e.ahead.visits, 0)
+  assert.equal(e.waiting, b.rateCents * b.hours, 'the payment is not through yet')
+  const m = e.months[0]
+  assert.ok(m.miles > 0 && m.keepCents < m.cents - m.carCents)
+  await fails(403, 'sam', 'GET', '/me/earnings')
+  await fails(403, 'rosa', 'GET', '/admin/numbers')
+  const n = await ok('team', 'GET', '/admin/numbers')
+  assert.ok(n.finished >= 1 && n.cooksListed >= 5 && n.cooksWaiting >= 1 && n.weeks.length === 8)
+  assert.ok(n.repeat <= n.customers)
+  assert.ok(!/@|Rosa|Sam/.test(JSON.stringify(n)))
+})
+
+test('every dish says how to warm it up', () => {
+  assert.match(reheating('pho', 'Pho'), /boils/)
+  assert.match(reheating('guacamole', 'Guacamole'), /cold/)
+  assert.match(reheating('own-3', 'Lasagna'), /Oven/)
+  for (const d of MENU) assert.ok(/cold|boils|165°F/.test(reheating(d.key, d.name)), d.key)
+})
+
+test('one request goes to several cooks, and the first to accept gets it', async () => {
+  const imani = (await ok(null, 'GET', '/cooks')).find((c: any) => c.name === 'Imani K.').id, r = await rosa(), day = addDays(slotDate(localNow('America/New_York')), 4), slots = [`${day}T09`, `${day}T17`]
+  for (const id of [r.id, imani]) for (const s of slots) db.run('INSERT OR REPLACE INTO date_hours(cook_id,slot,open) VALUES(?,?,?)', id, s, id === imani && s === slots[1] ? 0 : 1)
+  const shared = r.menu.find((d: any) => d.key === 'jerk-chicken'), wish = { cookId: r.id, slots, hours: 3, dishes: [shared.key] }
+  const also = await ok('sam', 'POST', '/cooks/also', wish), k = also.find((x: any) => x.id === imani)
+  assert.deepEqual(k.slots, [slots[0]], 'only the times that suit her')
+  assert.equal((await ok('sam', 'POST', '/cooks/also', { ...wish, dishes: ['pozole'] })).some((x: any) => x.id === imani), false, 'she doesn’t cook that')
+  const b = await ok('sam', 'POST', '/bookings', { ...ask, ...wish, also: [imani] })
+  assert.deepEqual(b.group, { cooks: 2, taken: false })
+  const hers = (await ok('imani', 'GET', '/bookings')).find((x: any) => x.status === 'requested')
+  assert.deepEqual([hers.offered, hers.group.cooks], [[slots[0]], 2])
+  await act('rosa', b, 'accept', { slot: slots[0] })
+  const lost = await ok('imani', 'GET', `/bookings/${hers.id}`)
+  assert.deepEqual([lost.status, lost.group.taken, lost.messages.at(-1).body], ['cancelled', true, 'Another cook accepted this visit first.'])
+  await fails(409, 'imani', 'POST', `/bookings/${hers.id}/accept`, { slot: slots[0] })
+  assert.equal((await ok('imani', 'GET', '/me/emails')).emails[0].subject, 'Another cook took a visit you were asked for')
+  assert.equal((await ok('sam', 'GET', '/bookings')).filter((x: any) => x.group).length, 1, 'the client sees one visit')
+  await fails(400, 'mei', 'POST', '/bookings', { ...ask, ...wish, also: [1, 2, 3] })
+})
+
+test('a friend joins with a personal link', async () => {
+  const { code } = await ok('sam', 'GET', '/me/invite')
+  assert.deepEqual(await ok(null, 'GET', `/invites/${code}`), { name: 'Sam T.' })
+  assert.deepEqual(await ok(null, 'GET', '/invites/nothing'), { name: null })
+  const join = (email: string, invite: string) => ok(null, 'POST', '/signup', { role: 'client', name: 'Ana Bell', email, password: 'long enough pw', city: 'Troy', state: 'MI', invite })
+  await join('ana@example.com', code)
+  await join('bo@example.com', 'wrong')
+  assert.deepEqual(await ok('sam', 'GET', '/me/invite'), { code, joined: 1, visited: 0 })
+  assert.equal((await ok('team', 'GET', '/admin/numbers')).invited, 1)
 })

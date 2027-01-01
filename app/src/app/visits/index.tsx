@@ -19,7 +19,7 @@ export default function Visits() {
   const open = data?.filter(now) ?? [], past = data?.filter(b => !now(b)) ?? []
   return (
     <Page title="Visits" role={['client', 'cook']}>
-      <T size="title">Your visits</T>
+      <Row style={{ justifyContent: 'space-between' }}><T size="title">Your visits</T>{role === 'cook' ? <Button label="Your earnings" onPress={() => go.push('/earnings')} /> : null}</Row>
       {role === 'cook' && me?.cook && !me.cook.screening.listed ? <Panel><T bold>Clients can’t find you yet</T><T>Finish the approval steps to start getting requests.</T><Row><Button kind="main" label="See the steps" onPress={() => go.push('/approval')} /></Row></Panel> : null}
       {!data ? <Waiting error={error} retry={load} /> : <>
         {open.length ? <View>{open.map(b => <Line key={b.id} b={b} mine={b.turn?.who === role} />)}</View>
@@ -52,6 +52,7 @@ function Line({ b, mine }: { b: BookingSummary; mine: boolean }) {
         <Row style={{ justifyContent: 'space-between' }}><T size="heading" role="none">{b.with}</T><T bold>{STATUS[b.status]}</T></Row>
         <T>{when}</T>
         <T soft>{b.city}, {b.state}{b.every ? `, ${everyText(b.every)}` : ''}</T>
+        {b.group && !b.slot && !b.group.taken ? <T soft>{`One of ${b.group.cooks} cooks asked`}</T> : null}
         {mine ? <T bold>Your turn: {b.turn!.text.toLowerCase()}</T> : null}
         {b.unread ? <T bold>{b.unread} new message{b.unread > 1 ? 's' : ''}</T> : null}
       </Pressable>

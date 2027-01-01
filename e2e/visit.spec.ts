@@ -171,6 +171,7 @@ test('a new cook joins, is approved by the team, and appears to clients', async 
   await shot(cook, 'hours-dark')
 
   await signIn(team, 'team@example.com')
+  await button(team, 'Cooks').click()
   await expect(team.getByText('Lena Ortiz')).toBeVisible()
   await team.getByRole('checkbox', { name: 'Certificate checked' }).first().click()
   await team.getByRole('checkbox', { name: /^Interview/ }).first().click()
@@ -181,6 +182,7 @@ test('a new cook joins, is approved by the team, and appears to clients', async 
   await button(cook, 'Sign').click()
   await expect(cook.getByText('Signed by Lena Ortiz')).toBeVisible()
   await team.reload()
+  await button(team, 'Cooks').click()
   await button(team, 'Clear').first().click()
   await expect(team.getByText('Listed').first()).toBeVisible()
   await shot(team, 'team')

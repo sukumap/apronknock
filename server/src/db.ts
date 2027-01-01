@@ -151,8 +151,16 @@ ALTER TABLE bookings ADD COLUMN zip TEXT NOT NULL DEFAULT '';
 UPDATE bookings SET zip=coalesce((SELECT zip FROM clients WHERE user_id=client_id),'');
 `
 
+const TOGETHER = `
+ALTER TABLE bookings ADD COLUMN group_id INTEGER;
+CREATE INDEX bookings_group ON bookings(group_id);
+ALTER TABLE users ADD COLUMN invite TEXT;
+ALTER TABLE users ADD COLUMN invited_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX users_invite ON users(invite);
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array

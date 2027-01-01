@@ -1,5 +1,5 @@
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, clash, dollars, everyText, localNow, longSlot, other, roadMiles, shortSlot, slotDate, turnOf, visitCosts,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MILE_TENTHS, OPEN_STATUSES, VISIT_HOURS, addDays, clash, dollars, everyText, localNow, longSlot, other, roadMiles, shortSlot, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
 import type { Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, VisitCosts } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
@@ -10,6 +10,7 @@ import { milesBetween, placeOf } from './places.ts'
 import { weatherFor } from './weather.ts'
 import type { Forecast } from './weather.ts'
 import { regularOf, seriesOf, topUp } from './series.ts'
+import { alsoCooks, groupOf } from './together.ts'
 import { forgetPayment, paymentDue, paymentOf, savePayment, totalOf } from './payments.ts'
 
 const say = (db: Db, id: number, by: Role | null, body: string) =>
@@ -58,6 +59,7 @@ function summary(db: Db, b: Row, role: Role): BookingSummary {
     unread: db.get('SELECT count(*) n FROM messages WHERE booking_id=? AND id>? AND by_role IS NOT ?', b.id, b[`${role}_read`], role)!.n,
     turn: turnOf({ status: b.status, dishes: dishRows(db, b.id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, move: moveOf(b) }) ?? (asked ? { who: 'cook', text: 'Answer the regular visits', step: 'book' } : null),
     every: db.get(`SELECT every FROM series WHERE id=? AND status='on'`, b.series_id)?.every ?? null,
+    group: groupOf(db, b),
   }
 }
 const moveOf = (b: Row): Booking['move'] => (b.move_slot && b.move_slot > localNow(b.zone) ? { slot: b.move_slot, by: b.move_by } : null)
@@ -97,11 +99,25 @@ export async function costs(db: Db, cookId: number, id: number, forecast?: Forec
 
 export const list = (db: Db, userId: number, role: Role): BookingSummary[] =>
   db.all(`SELECT * FROM bookings WHERE ${role}_id=? ORDER BY id DESC LIMIT 200`, userId).map(b => summary(db, expire(db, b), role))
+    // The client has the visit that was accepted, so the other copies of that request would only be in the way.
+    .filter(b => role === 'cook' || b.status !== 'cancelled' || b.slot || !b.group?.taken)
     // New requests first, then the next visit. Past visits start with the latest.
     .sort((a, b) => { const x = OPEN_STATUSES.includes(a.status), y = OPEN_STATUSES.includes(b.status); return Number(y) - Number(x) || (x ? 1 : -1) * (a.slot ?? '').localeCompare(b.slot ?? '') || b.id - a.id })
 
-export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; hours?: number; dishes?: string[]; remember?: boolean }
+export interface NewRequest { cookId: number; slots: Slot[]; people: number; noAllergies: boolean; allergens: string[]; avoid: string; message: string; hours?: number; dishes?: string[]; remember?: boolean; /** Other cooks who get the same request. */ also?: number[] }
 export function request(db: Db, clientId: number, r: NewRequest): number {
+  const others = [...new Set(r.also ?? [])], can = others.length ? alsoCooks(db, clientId, r) : []
+  must(others.length < MAX_COOKS, `Ask up to ${MAX_COOKS} cooks.`)
+  const more = others.map(id => { const k = can.find(x => x.id === id); must(k, 'One of the other cooks can’t do this any more. Choose again.', 409); return k })
+  return db.tx(() => {
+    const id = ask(db, clientId, r)
+    if (!more.length) return id
+    const all = [id, ...more.map(k => ask(db, clientId, { ...r, cookId: k.id, slots: k.slots, dishes: k.dishes, remember: false }))]
+    for (const x of all) { db.run('UPDATE bookings SET group_id=? WHERE id=?', id, x); note(db, x, `Sent to ${all.length} cooks. The first to accept gets the visit.`); db.run('UPDATE bookings SET client_read=(SELECT max(id) FROM messages) WHERE id=?', x) }
+    return id
+  })
+}
+function ask(db: Db, clientId: number, r: NewRequest): number {
   const place = db.get('SELECT * FROM clients WHERE user_id=?', clientId)!, cook = cookPage(db, r.cookId, false, place.zip)
   must(cook && !cook.paused, 'This cook isn’t taking bookings right now.', 404)
   const slots = [...new Set(r.slots)].sort()
@@ -117,7 +133,7 @@ export function request(db: Db, clientId: number, r: NewRequest): number {
   must(place.city && place.state, 'Add your town and state first.')
   must(!db.get(`SELECT 1 FROM bookings WHERE client_id=? AND cook_id=? AND status IN ('requested','countered')`, clientId, r.cookId),
     `You already have a request waiting with ${cook.name}`, 409)
-  return db.tx(() => {
+  {
     const id = db.insert(`INSERT INTO bookings(client_id,cook_id,offered,zone,people,allergens,avoid,has_allergy,rate_cents,hours,city,state,zip)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, clientId, r.cookId, JSON.stringify(slots), cook.zone, r.people, JSON.stringify(allergens), r.avoid.trim(),
       r.noAllergies ? 0 : 1, cook.rateCents, hours, place.city, place.state, place.zip)
@@ -132,7 +148,7 @@ export function request(db: Db, clientId: number, r: NewRequest): number {
     if (r.remember) db.run('UPDATE clients SET household=? WHERE user_id=?', JSON.stringify({ people: r.people, noAllergies: r.noAllergies, allergens, avoid: r.avoid.trim() }), clientId)
     alertOther(db, id, 'client', 'request', publicName(db.get('SELECT name FROM users WHERE id=?', clientId)!.name))
     return id
-  })
+  }
 }
 
 /** Dishes or items changed, so both people have to agree again, and a booked visit goes back to planning. */
@@ -172,6 +188,11 @@ function settle(db: Db, b: Row, slot: Slot) {
   db.run(`UPDATE bookings SET status='planning', slot=?, counter=NULL WHERE id=?`, slot, b.id)
   for (const u of BASE_UTENSILS) addItem(db, b, 'utensil', u.name, u.owner, null, u.touchesFood)
   note(db, b.id, `Time agreed: ${longSlot(slot, b.hours)}.`)
+  if (b.group_id) for (const x of db.all(`SELECT id FROM bookings WHERE group_id=? AND id<>? AND status IN ('requested','countered')`, b.group_id, b.id)) {
+    db.run(`UPDATE bookings SET status='cancelled' WHERE id=?`, x.id)
+    note(db, x.id, 'Another cook accepted this visit first.')
+    alertOther(db, x.id, 'client', 'taken', '')
+  }
 }
 
 type Args = {
