@@ -17,7 +17,7 @@ const EVENTS: Record<string, (who: string) => string> = {
   taken: () => 'Another cook took a visit you were asked for',
   move: w => `${w} wants to move your visit`, acceptMove: w => `${w} agreed to the new time`, refuseMove: w => `Your visit with ${w} stays at the same time`, review: w => `${w} left you a review`, replyReview: w => `${w} answered your review`,
   reviewHidden: () => 'Our team hid your review. Open the visit to see why', reviewShown: () => 'Your review can be read by everyone again', reviewKept: () => 'Our team looked at a review you asked about, and it stays',
-  refunded: m => `You get ${m} back from a visit`, waived: () => 'Our team cancelled your late fee', refundFromCook: m => `${m} was taken off your pay, because the client got money back`, waivedForCook: () => 'Our team cancelled a late fee that was meant for you',
+  refunded: m => `You get ${m} back from a visit`, waived: () => 'Our team cancelled your late fee', refundFromCook: m => `${m} comes off your pay, because a client got money back`, waivedForCook: () => 'Our team cancelled a late fee that was meant for you',
   regular: w => `${w} asks for regular visits`, agreeRegular: w => `${w} agreed to your regular visits`, stopRegular: w => `${w} said no to regular visits, or ended them`,
   regularBooked: when => `Your regular visit on ${when} is booked`, regularWaiting: when => `Your regular visit on ${when} is ready to book`, regularSkipped: when => `There is no regular visit on ${when}`,
 }

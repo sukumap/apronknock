@@ -1,4 +1,4 @@
-import { lengthsText } from '@cook/shared'
+import { REFUND_RULE, lengthsText } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { Image, View } from 'react-native'
 import { Page } from '../components/Page'
@@ -36,6 +36,8 @@ export default function CookWithUs() {
       <T size="title" aria-level={2} style={{ marginTop: 14 }}>Before clients can find you</T>
       <T>We ask this of every cook, because clients let you into their home.</T>
       <Stack style={{ maxWidth: 720 }}>{STEPS.map(([title, text, pays], i) => <Panel key={title}><T bold>{i + 1}. {title}</T><T>{text}</T><Fact name="Who pays">{pays}</Fact></Panel>)}</Stack>
+      <T size="title" aria-level={2} style={{ marginTop: 14 }}>When a client gets money back</T>
+      <T style={{ maxWidth: 720 }}>{REFUND_RULE} Our team looks at each case before deciding, and you can tell us your side.</T>
       <T soft style={{ maxWidth: 720 }}>We are still settling the insurance and licence rules for each state, and we will add them here before we open.</T>
       {join}
     </Page>

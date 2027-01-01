@@ -1,4 +1,4 @@
-import { KEEP_DAYS, LENGTHS, VISIT_HOURS, dollars, lengthsText, mealCents } from '@cook/shared'
+import { KEEP_DAYS, LENGTHS, REFUND_RULE, VISIT_HOURS, dollars, lengthsText, mealCents } from '@cook/shared'
 import type { CookCard } from '@cook/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
@@ -63,7 +63,7 @@ export default function Benefits() {
         <Stack gap={22} style={wide ? { flex: 1 } : undefined}>
           <T size="title" aria-level={2}>If you love to cook</T>
           {points(COOK)}
-          <Stack gap={4} style={{ borderLeftWidth: 4, borderColor: c.saffron, paddingLeft: 14 }}><T bold>Good to know first</T><T>Visits depend on clients asking for you, so we can’t promise steady work. Driving costs and the tax on what you earn are yours to cover.</T></Stack>
+          <Stack gap={4} style={{ borderLeftWidth: 4, borderColor: c.saffron, paddingLeft: 14 }}><T bold>Good to know first</T><T>Visits depend on clients asking for you, so we can’t promise steady work. Driving costs and the tax on what you earn are yours to cover.</T><T>{REFUND_RULE}</T></Stack>
           <Row><Button label="More about cooking with us" onPress={() => go.push('/cook-with-us')} /></Row>
         </Stack>
       </View>

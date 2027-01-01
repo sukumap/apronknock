@@ -168,7 +168,7 @@ export const citySlug = (c: { city: string; state: string }) => slug(`${c.city} 
 export const everyText = (weeks: number) => (weeks === 1 ? 'every week' : 'every two weeks')
 export const shortSlot = (s: Slot) => `${shortDate(slotDate(s))}, ${hourName(slotHour(s))}`
 export const eatBy = (s: Slot) => addDays(slotDate(s), KEEP_DAYS)
-export const dollars = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`
+export const dollars = (cents: number) => `${cents < 0 ? '-' : ''}$${(Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`
 
 /** What one meal costs when everyone eats from the visit, rounded to ten cents. Groceries come on top. */
 export const mealCents = (totalCents: number, people: number, hours: number) => Math.round(totalCents / (Math.max(1, people) * (LENGTHS.find(l => l.hours === hours)?.meals ?? 4)) / 10) * 10
@@ -304,7 +304,7 @@ export interface Earnings {
   waiting: number
   /** Tips and payments for late cancellations that came through. They are not in the amounts above. */
   tipCents: number; lateCents: number
-  /** What was taken off the cook's pay again, because the client got money back. */
+  /** What came off the cook's pay because clients got money back. The other amounts are after this. */
   backCents: number
   next: { id: number; slot: Slot; hours: number; with: string; cents: number } | null
   months: { month: string; visits: number; cents: number; miles: number; carCents: number; keepCents: number }[]

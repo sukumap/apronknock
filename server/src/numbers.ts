@@ -4,13 +4,13 @@ import { cookProfile, publicName } from './cooks.ts'
 import type { Db } from './db.ts'
 import { milesBetween } from './places.ts'
 
-/** A cook's finished and coming visits, month by month. The amounts are the cook's own price, without any service fee. */
+/** A cook's finished and coming visits, month by month. The amounts are the cook's own price, without any service fee, and after money that went back to clients. */
 export function earnings(db: Db, cookId: number, mode: PayMode): Earnings {
   const k = db.get('SELECT * FROM cooks WHERE user_id=?', cookId)!, now = localNow(k.zone), sum = () => ({ visits: 0, cents: 0 })
   const all = sum(), month = sum(), ahead = sum(), months = new Map<string, Earnings['months'][number]>()
   let waiting = 0, next: Earnings['next'] = null
-  for (const b of db.all(`SELECT b.*, u.name, p.status paid FROM bookings b JOIN users u ON u.id=b.client_id LEFT JOIN payments p ON p.booking_id=b.id WHERE b.cook_id=? AND b.status IN ('booked','completed') ORDER BY b.slot`, cookId)) {
-    const cents = b.rate_cents * b.hours, add = (x: { visits: number; cents: number }) => { x.visits++; x.cents += cents }
+  for (const b of db.all(`SELECT b.*, u.name, p.status paid, (SELECT sum(cents) FROM refunds r WHERE r.booking_id=b.id AND r.what='visit' AND r.status='paid' AND r.payer='cook') back FROM bookings b JOIN users u ON u.id=b.client_id LEFT JOIN payments p ON p.booking_id=b.id WHERE b.cook_id=? AND b.status IN ('booked','completed') ORDER BY b.slot`, cookId)) {
+    const cents = b.rate_cents * b.hours - (b.back ?? 0), add = (x: { visits: number; cents: number }) => { x.visits++; x.cents += cents }
     if (b.status === 'booked') { add(ahead); if (!next && b.slot > now) next = { id: b.id, slot: b.slot, hours: b.hours, with: publicName(b.name), cents }; continue }
     const m = b.slot.slice(0, 7) as string, straight = milesBetween(k.zip, b.zip)
     const c = visitCosts({ earnCents: cents, hours: b.hours, miles: straight === null ? null : roadMiles(straight), mileTenths: k.mile_tenths ?? MILE_TENTHS, extraCents: k.extra_cents })
@@ -21,7 +21,8 @@ export function earnings(db: Db, cookId: number, mode: PayMode): Earnings {
     months.set(m, row)
   }
   const got = (sql: string) => Number(db.get(sql, cookId)!.n ?? 0)
-  return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'"), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'"), backCents: got("SELECT sum(r.cents) n FROM refunds r JOIN bookings b ON b.id=r.booking_id WHERE b.cook_id=? AND r.status='paid' AND r.payer='cook'"), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
+  const back = (what: 'visit' | 'late' | 'tip') => got(`SELECT sum(r.cents) n FROM refunds r JOIN bookings b ON b.id=r.booking_id WHERE b.cook_id=? AND r.status='paid' AND r.payer='cook' AND r.what='${what}'`)
+  return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'") - back('tip'), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'") - back('late'), backCents: back('visit') + back('tip') + back('late'), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
 }
 
 /** Every finished visit and late cancellation, for a cook's own records and tax return. */

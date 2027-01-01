@@ -457,7 +457,7 @@ export async function buildApp(db: Db, o: Options = {}) {
   const find = query({ find: str(100) })
   app.get('/api/admin/payments', find, async q => { team(q); return teamPayments(db, (q.query as { find?: string }).find) })
   const reason = oneOf(REFUND_KEYS), whole = int(0, 10_000_000)
-  app.post('/api/admin/payments/:id/refund', { schema: { params, ...body({ what: oneOf(['visit', 'late', 'tip']), cents: whole, left: whole, payer: oneOf(['cook', 'us']), reason }).schema } }, async q => {
+  app.post('/api/admin/payments/:id/refund', { schema: { params, ...body({ what: oneOf(['visit', 'late', 'tip']), cents: whole, left: whole, reason }).schema } }, async q => {
     const u = team(q), b = q.body as Refund
     must(payMode === 'practice', 'Payment isn’t set up yet.', 409)
     giveBack(db, u.id, idOf(q), b)

@@ -91,10 +91,10 @@ export function teamPayments(db: Db, find = ''): TeamPayment[] {
   return db.all(`SELECT p.*, b.slot, b.rate_cents*b.hours price, u.name client, u.email, k.name cook FROM (SELECT booking_id, client_id, cook_id, cents, status, at, what FROM payments WHERE status<>'saved' UNION ALL SELECT booking_id, client_id, cook_id, cents, status, at, 'tip' FROM tips) p
       JOIN bookings b ON b.id=p.booking_id JOIN users u ON u.id=p.client_id JOIN users k ON k.id=p.cook_id
       WHERE ?1='' OR p.booking_id=?2 OR instr(lower(u.name),?1)>0 OR instr(lower(u.email),?1)>0 OR instr(lower(k.name),?1)>0 ORDER BY p.at DESC, p.booking_id DESC LIMIT 100`, word, number)
-    .map(p => ({ bookingId: p.booking_id, what: p.what, client: p.client, clientEmail: p.email, cook: p.cook, slot: p.slot, cents: p.cents, status: p.status, ...gone(db, p),
+    .map(p => ({ bookingId: p.booking_id, what: p.what, client: p.client, clientEmail: p.email, cook: p.cook, slot: p.slot, cents: p.cents, status: p.status, back: gone(db, p).back,
       refunds: db.all('SELECT cents, payer, status, at FROM refunds WHERE booking_id=? AND what=? ORDER BY id', p.booking_id, p.what).map(r => ({ cents: r.cents, payer: r.payer, status: r.status, at: `${r.at.replace(' ', 'T')}Z` })) }))
 }
-/** Refunds on their way count too, or two people could give the same money back. A service fee never came from the cook. */
+/** Refunds on their way count too, or two people could give the same money back. `cookLeft` is the most that can still come off the cook's pay: a service fee never went there. */
 function gone(db: Db, p: Row): { back: number; cookLeft: number } {
   const r = db.get(`SELECT coalesce(sum(cents),0) back, coalesce(sum(CASE payer WHEN 'cook' THEN cents END),0) cook FROM refunds WHERE booking_id=? AND what=? AND status<>'failed'`, p.booking_id, p.what)!
   return { back: r.back, cookLeft: Math.max(0, (p.what === 'visit' ? Math.min(p.cents, p.price) : p.cents) - r.cook) }
@@ -102,16 +102,16 @@ function gone(db: Db, p: Row): { back: number; cookLeft: number } {
 const charge = (db: Db, id: number, what: What) => { const p = db.get(`SELECT p.*, ${what === 'tip' ? "'tip' what," : ''} b.rate_cents*b.hours price FROM ${what === 'tip' ? 'tips' : 'payments'} p JOIN bookings b ON b.id=p.booking_id WHERE p.booking_id=?`, id); must(p && p.what === what, 'We couldn’t find that payment.', 404); return p }
 
 /** `left` is what the person saw as still paid, so a second tap or a colleague can't give the same money back twice. */
-export interface Refund { what: What; cents: number; left: number; payer: RefundPayer; reason: string }
+export interface Refund { what: What; cents: number; left: number; reason: string }
 export function giveBack(db: Db, by: number, id: number, r: Refund) {
   db.tx(() => {
     const p = charge(db, id, r.what), g = gone(db, p), left = p.cents - g.back
     must(p.status === 'paid', 'Only a payment that went through can be given back.', 409)
     must(r.left === left, 'Somebody else just changed this payment. Look at it again first.', 409)
     must(r.cents > 0 && r.cents <= left, `You can give back up to ${dollars(left)}.`)
-    must(r.payer === 'us' || r.cents <= g.cookLeft, `At most ${dollars(g.cookLeft)} can come off the cook’s pay.`)
-    db.run('INSERT INTO refunds(booking_id,what,cents,payer) VALUES(?,?,?,?)', id, r.what, r.cents, r.payer)
-    log(db, by, 'refund', { user: p.client_id, booking: id, cents: r.cents, detail: `${r.what} ${r.payer} ${r.reason}` })
+    const fromCook = Math.min(r.cents, g.cookLeft), parts: [RefundPayer, number][] = [['cook', fromCook], ['us', r.cents - fromCook]]
+    for (const [payer, cents] of parts) if (cents) db.run('INSERT INTO refunds(booking_id,what,cents,payer) VALUES(?,?,?,?)', id, r.what, cents, payer)
+    log(db, by, 'refund', { user: p.client_id, booking: id, cents: r.cents, detail: `${r.what} cook ${r.reason}` })
   })
 }
 /** Cancels a late fee that wasn't paid. One that was paid is given back instead. */
