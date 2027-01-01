@@ -174,6 +174,8 @@ test('both people are warned about a dish the client may have to avoid', async (
     await expect(x.getByText('Mapo tofu may contain soy. Look at: tofu and chili bean paste.')).toBeVisible()
   }
   await api(request, 'sam', 'post', `/bookings/${id}/cancel`)
+  // Other tests start with an empty wallet.
+  await api(request, 'sam', 'post', `/me/payments/methods/${method.id}/remove`)
 })
 
 test('a client in a hurry asks two cooks, and invites a friend', async ({ browser, request }) => {
