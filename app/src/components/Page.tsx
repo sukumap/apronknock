@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNotices } from '../lib/notices'
 import { useSession } from '../lib/session'
 import { font, useTheme, useWide } from '../lib/theme'
+import { Mark } from './Mark'
 import { T, Waiting } from './ui'
 
 const LINKS: Record<AnyRole | 'guest', { href: Href; label: string }[]> = {
@@ -87,7 +88,7 @@ export function Page({ title, children, full, foot, narrow, bare, role }: Props)
       {Platform.OS === 'web' ? <Skip go={go} /> : null}
       <View role="banner" style={{ backgroundColor: c.bar, paddingTop: edge.top, borderBottomWidth: 1, borderColor: c.line }}>
         <View style={s.bar}>
-          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color={c.onHero} style={{ fontSize: 21, lineHeight: 26, fontFamily: font.head }}>{APP_NAME}</T></Pressable></Link>
+          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 9 }}><Mark /><T bold color={c.onHero} style={{ fontSize: 21, lineHeight: 26, fontFamily: font.head }}>{APP_NAME}</T></Pressable></Link>
           <View style={{ flexDirection: 'row', gap: 4 }}>{wide ? <Nav /> : null}<Bell /></View>
         </View>
       </View>
