@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import {
-  ALLERGENS, BASE_UTENSILS, CHECKLIST, CHECK_IN_HOURS, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, LATE_HOURS, MILE_TENTHS, OPEN_STATUSES, OVERDUE_HOURS, VISIT_HOURS, WAY_HOURS, addDays, clash, dishWarning, dollars, everyText, hoursUntil, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
+  ALLERGENS, BASE_UTENSILS, CHECKLIST, CHECK_IN_HOURS, MAX_COOKS, MAX_DISHES, MAX_OFFERS, MAX_PICKS, MENU, LATE_HOURS, MILE_TENTHS, NEEDS_DAYS, OPEN_STATUSES, OVERDUE_HOURS, VISIT_HOURS, WAY_HOURS, addDays, clash, dishWarning, dollars, everyText, hoursUntil, localNow, longSlot, other, planWarnings, roadMiles, shortSlot, shortWarning, slotDate, turnOf, visitCosts,
 } from '@cook/shared'
 import type { Avoiding, Booking, BookingDish, BookingStatus, BookingSummary, Item, ItemState, MenuDish, PayMode, Role, Slot, TodayVisit, VisitCosts } from '@cook/shared'
 import { cookPage, menuOf, openSlots, publicName, takenVisits } from './cooks.ts'
@@ -80,24 +80,29 @@ const canMove = (b: Row) => (b.status === 'planning' || b.status === 'booked') &
 
 export function view(db: Db, userId: number, id: number, payMode: PayMode): Booking {
   const { b, role } = load(db, userId, id)
-  const n = names(db, b), payment = paymentOf(db, id), k = db.get('SELECT face, check_date FROM cooks WHERE user_id=?', b.cook_id)
+  const n = names(db, b), payment = paymentOf(db, id, role), k = db.get('SELECT face, check_date FROM cooks WHERE user_id=?', b.cook_id)
   // The street address is private until there is a booked visit to go to.
-  const showAddress = role === 'client' || b.status === 'booked'
+  const stopped = role === 'cook' && stoppedCook(db, b.cook_id), showAddress = role === 'client' || (b.status === 'booked' && !stopped), showNeeds = role === 'client' || needsOpen(b)
   return {
     ...summary(db, b, role), role, clientName: n.client, cookName: n.cook, cookId: b.cook_id, people: b.people,
-    allergens: JSON.parse(b.allergens), avoid: b.avoid, hasAllergy: !!b.has_allergy, rateCents: b.rate_cents, zone: b.zone,
+    allergens: showNeeds ? JSON.parse(b.allergens) : [], avoid: showNeeds ? b.avoid : '', hasAllergy: showNeeds && !!b.has_allergy, needsHidden: !showNeeds, stopped, rateCents: b.rate_cents, zone: b.zone,
     street: showAddress ? b.street : null, entryNotes: showAddress ? b.entry_notes : null,
     dishes: dishRows(db, id), items: itemRows(db, id), agreed: { client: !!b.client_ok, cook: !!b.cook_ok }, terms: b.terms,
-    arrival: arrivalOf(db, b), cookFace: k?.face ?? null, cookCheckedOn: k?.check_date ?? null,
+    arrival: stopped ? null : arrivalOf(db, b), cookFace: k?.face ?? null, cookCheckedOn: k?.check_date ?? null,
     checks: JSON.parse(b.checks), review: (db.get('SELECT stars, body, reply, hidden, looked FROM reviews WHERE booking_id=?', id) as Booking['review'] | undefined) ?? null,
     // The cook sees whether the visit is paid, not how.
-    late: payMode === 'off' ? null : lateOf(db, b), tip: tipOf(db, id),
+    late: payMode === 'off' ? null : lateOf(db, b), tip: tipOf(db, id, role),
     totalCents: totalOf(b), payMode, payment: payment && { ...payment, method: role === 'client' ? payment.method : '' },
     messages: db.all('SELECT * FROM messages WHERE booking_id=? ORDER BY id', id).map(m => ({ id: m.id, by: m.by_role, body: m.body, at: `${m.at.replace(' ', 'T')}Z` })),
     move: moveOf(b), regular: regularOf(db, b),
     alternatives: (role === 'cook' && b.status === 'requested') || canMove(b) ? openSlots(db, b.cook_id, b.zone, b.hours, b.id).filter(s => !(b.status === 'requested' ? JSON.parse(b.offered) : [b.slot]).includes(s)) : [],
   }
 }
+
+/** The team has stopped this cook, or the background check raised a question. Until that is settled, the cook sees no address. */
+export const stoppedCook = (db: Db, cookId: number) => !!db.get(`SELECT 1 FROM cooks WHERE user_id=? AND (suspended=1 OR check_status IN ('review','notice_sent','rejected'))`, cookId)
+/** Allergies are about health, so a cook sees them only as long as they matter for the food. */
+const needsOpen = (b: Row) => OPEN_STATUSES.includes(b.status) || (b.status === 'completed' && addDays(slotDate(b.slot), NEEDS_DAYS) >= slotDate(localNow(b.zone)))
 
 /** What this visit costs the cook, and the weather at each time it could be. */
 export async function costs(db: Db, cookId: number, id: number, forecast?: Forecast): Promise<VisitCosts> {
@@ -261,20 +266,25 @@ function arrivalOf(db: Db, b: Row): Booking['arrival'] {
   return { code: b.door, wayAt: b.way_at, inAt: b.in_at, outAt: b.out_at }
 }
 
+/** A cook whose certificate or check ran out after the request came in can't take it. */
+const approved = (db: Db, b: Row) => must(cookPage(db, b.cook_id), 'You can’t take new visits until your approval is complete. Look at your Approval page.', 403)
+
 export const ACTIONS: Record<string, Rule> = {
   /* the time */
   accept: { who: 'cook', in: ['requested'], run(db, b, _r, a) {
+    approved(db, b)
     const slot = need(a.slot, 'time')
     must((JSON.parse(b.offered) as Slot[]).includes(slot), 'Choose one of the offered times.')
     settle(db, b, slot)
   } },
   counter: { who: 'cook', in: ['requested'], run(db, b, _r, a) {
+    approved(db, b)
     const slot = need(a.slot, 'time')
     must(openSlots(db, b.cook_id, b.zone, b.hours, b.id).includes(slot), 'Suggest one of your open times.')
     db.run(`UPDATE bookings SET status='countered', counter=? WHERE id=?`, slot, b.id)
     note(db, b.id, `${names(db, b).cook} suggests ${longSlot(slot, b.hours)} instead`)
   } },
-  acceptCounter: { who: 'client', in: ['countered'], run(db, b) { settle(db, b, b.counter) } },
+  acceptCounter: { who: 'client', in: ['countered'], run(db, b) { must(cookPage(db, b.cook_id), 'This cook isn’t taking bookings right now.', 409); settle(db, b, b.counter) } },
   refuseCounter: { who: 'client', in: ['countered'], run(db, b) {
     const left = (JSON.parse(b.offered) as Slot[]).some(s => s > localNow(b.zone))
     must(left, 'The times you offered have passed. Cancel this request and send a new one.', 409)
@@ -334,6 +344,7 @@ export const ACTIONS: Record<string, Rule> = {
   message: { in: [...OPEN_STATUSES, 'completed'], run(db, b, role, a) {
     const body = need(a.body, 'message').trim()
     must(body, 'Write a message first.')
+    must(role !== 'cook' || !stoppedCook(db, b.cook_id), 'Our team has paused your account, so you can’t write to clients. Write to us instead.', 403)
     say(db, b.id, role, body)
   } },
   read: { in: [...OPEN_STATUSES, 'completed', 'declined', 'cancelled', 'expired'], run(db, b, role, a) {
@@ -456,6 +467,7 @@ export const ACTIONS: Record<string, Rule> = {
     note(db, b.id, `${names(db, b).client} asks for this visit ${everyText(every)}`)
   } },
   agreeRegular: { who: 'cook', in: ['booked', 'completed'], run(db, b) {
+    approved(db, b)
     const s = seriesOf(db, b.client_id, b.cook_id)
     must(s?.status === 'asked', 'There is nothing to answer any more.', 409)
     db.run(`UPDATE series SET status='on' WHERE id=?`, s.id)
@@ -526,7 +538,7 @@ export const ACTIONS: Record<string, Rule> = {
     addTip(db, b, need(a.cents, 'amount'), a.method)
   } },
   pay: { who: 'client', in: ['completed', 'cancelled'], run(db, b, _r, a) {
-    must(paymentOf(db, b.id)?.status === 'failed', 'There is nothing to pay for this visit.', 409)
+    must(paymentOf(db, b.id, 'client')?.status === 'failed', 'There is nothing to pay for this visit.', 409)
     payAgain(db, b, a.method)
   } },
   /** One review for each finished visit. Sending it again replaces the first one. */

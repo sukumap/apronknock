@@ -21,16 +21,16 @@ export function earnings(db: Db, cookId: number, mode: PayMode): Earnings {
     months.set(m, row)
   }
   const got = (sql: string) => Number(db.get(sql, cookId)!.n ?? 0)
-  return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'"), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'"), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
+  return { tipCents: got("SELECT sum(cents) n FROM tips WHERE cook_id=? AND status='paid'"), lateCents: got("SELECT sum(cents) n FROM payments WHERE cook_id=? AND status='paid' AND what='late'"), backCents: got("SELECT sum(r.cents) n FROM refunds r JOIN bookings b ON b.id=r.booking_id WHERE b.cook_id=? AND r.status='paid' AND r.payer='cook'"), mode, all, month, ahead, waiting, next, months: [...months.values()].reverse().slice(0, 24) }
 }
 
 /** Every finished visit and late cancellation, for a cook's own records and tax return. */
 export function earningLines(db: Db, cookId: number): EarningLine[] {
   const k = db.get('SELECT * FROM cooks WHERE user_id=?', cookId)!
-  return db.all(`SELECT b.slot, b.hours, b.zip, b.rate_cents, b.status, u.name, p.what, p.cents, p.status paid, t.cents tip FROM bookings b JOIN users u ON u.id=b.client_id LEFT JOIN payments p ON p.booking_id=b.id LEFT JOIN tips t ON t.booking_id=b.id AND t.status='paid'
-    WHERE b.cook_id=? AND (b.status='completed' OR p.what='late') ORDER BY b.slot`, cookId).map(b => {
+  return db.all(`SELECT b.slot, b.hours, b.zip, b.rate_cents, b.status, u.name, p.what, p.cents, p.status paid, t.cents tip, (SELECT sum(cents) FROM refunds r WHERE r.booking_id=b.id AND r.status='paid' AND r.payer='cook') back FROM bookings b JOIN users u ON u.id=b.client_id LEFT JOIN payments p ON p.booking_id=b.id LEFT JOIN tips t ON t.booking_id=b.id AND t.status='paid'
+    WHERE b.cook_id=? AND (b.status='completed' OR (p.what='late' AND p.status<>'waived')) ORDER BY b.slot`, cookId).map(b => {
     const late = b.what === 'late', straight = late ? null : milesBetween(k.zip, b.zip)
-    return { date: slotDate(b.slot), with: publicName(b.name), hours: late ? 0 : b.hours, visitCents: late ? 0 : b.rate_cents * b.hours, lateCents: late ? b.cents : 0, tipCents: b.tip ?? 0, miles: straight === null ? null : roadMiles(straight) * 2, paid: b.paid === 'paid' }
+    return { date: slotDate(b.slot), with: publicName(b.name), hours: late ? 0 : b.hours, visitCents: late ? 0 : b.rate_cents * b.hours, lateCents: late ? b.cents : 0, tipCents: b.tip ?? 0, backCents: b.back ?? 0, miles: straight === null ? null : roadMiles(straight) * 2, paid: b.paid === 'paid' }
   })
 }
 
@@ -44,7 +44,7 @@ export function teamNumbers(db: Db): TeamNumbers {
   return {
     requests: s('requested', 'countered'), planning: s('planning'), booked: s('booked'), finished: s('completed'), lost: { declined: s('declined'), cancelled: s('cancelled'), expired: s('expired') },
     moneyCents: n(`SELECT sum(rate_cents*hours) n FROM bookings WHERE status='completed'`),
-    customers: visits.length, repeat: visits.filter(v => v.n > 1).length, regular: n(`SELECT count(*) n FROM series WHERE status='on'`),
+    backCents: n("SELECT sum(cents) n FROM refunds WHERE status='paid'"), customers: visits.length, repeat: visits.filter(v => v.n > 1).length, regular: n(`SELECT count(*) n FROM series WHERE status='on'`),
     rating: db.get("SELECT avg(stars) n FROM reviews WHERE hidden=''")!.n, reviews: n("SELECT count(*) n FROM reviews WHERE hidden=''"),
     clients: n(`SELECT count(*) n FROM users WHERE role='client' AND deleted=0`), cooksListed: cooks.filter(Boolean).length, cooksWaiting: cooks.filter(x => !x).length,
     invited: n('SELECT count(*) n FROM users WHERE invited_by IS NOT NULL AND deleted=0'),

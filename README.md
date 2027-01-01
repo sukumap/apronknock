@@ -21,7 +21,7 @@ Open http://localhost:3000. Every sample account uses the password `try-the-app-
 | `sam@example.com` | A client looking for a cook |
 | `rosa@example.com` | An approved cook |
 | `noor@example.com` | A new cook who still needs approval |
-| `team@example.com` | The team page, with the numbers, approvals, reports and the waitlist |
+| `team@example.com` | The team page, with the numbers, approvals, reviews, payments, the waitlist and the history |
 
 Signed-in people skip the home page. Sign out to see it.
 
@@ -55,6 +55,14 @@ If anything changes after someone has agreed, both have to agree again.
 A cook stays hidden from clients until the profile, food certificate, interview, consent and background check are all done. The check has to be repeated every year.
 
 Most of the rules (visit length, start times, days ahead, who brings which utensil, the checklists) are at the top of [`shared/index.ts`](shared/index.ts).
+
+## The team page
+
+- **Money back.** Under Payments, the team can cancel a late fee that wasn't paid, or give back all or part of a visit, late fee or tip. It works in practice mode. There is no refund rule yet, so the team chooses each time whether the business pays or whether it comes off the cook's pay. The reasons are in `shared/payments.ts`. A payment company has to fill in `refund` next to `charge` in `server/src/payments.ts`, and getting money back from a cook who was already paid out depends on that company.
+- **Second sign-in code.** Each team member can turn it on under Account, with any app that shows six-digit codes. On a live server the team page stays closed until they do. On your own computer it is optional, so the sample team account works with its password alone.
+- **Lost phone.** A backup code signs the person in once. Without those, whoever runs the server types `npm run admin lost-phone their@email`. That removes the second code and signs the person out everywhere, and the History shows it.
+- **History.** Who approved or paused a cook, decided about a review, gave money back or changed a second code, and when. Nobody can change or delete a line in the app. It starts on the day a server gets this version. Give each team member their own account, or it can't say who it was.
+- **Pausing a cook.** The cook then can't see addresses, write to clients or take visits. The Cooks tab lists the clients who have a booked visit, so that somebody writes to them.
 
 ## The menu
 
@@ -93,7 +101,7 @@ The photos for the shared menu are in `app/assets/dishes`. They come from Wikime
 
 These need a decision, an account or a lawyer, so they are not in this version:
 
-- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. **The late-cancellation rule (50% of the cook's price within 24 hours) is an example.** Change `LATE_CANCEL_HOURS` and `LATE_CANCEL_PERCENT` in `shared/payments.ts`, and set `LATE_CANCEL_IS_EXAMPLE` to false when it is decided. Decide on the company, the service fee, refunds (also for emergencies), who pays the card fee on tips, and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
+- **Payment.** The payment pages work in practice mode, and no real money moves. A live server (`NODE_ENV=production`) turns them off until a payment company is connected in `server/src/payments.ts`. **The late-cancellation rule (50% of the cook's price within 24 hours) is an example.** Change `LATE_CANCEL_HOURS` and `LATE_CANCEL_PERCENT` in `shared/payments.ts`, and set `LATE_CANCEL_IS_EXAMPLE` to false when it is decided. Decide on the company, the service fee, a rule for refunds (see “Money back” below), who pays the card fee on tips, and how cooks are paid. The current rules are guesses at the top of `shared/payments.ts`.
 - **Reviews.** A review shows straight away. Cooks can answer it in public or ask the team to look at it, and the team page can hide it for a reason from `shared/reviews.ts`. That list follows the US rule on consumer reviews (16 CFR 465.7), which doesn't let a business hide reviews for being negative. Decide who looks at the Reviews tab, and have a lawyer check the list.
 - **Questions and answers.** `app/src/app/faq.tsx` says that insurance and licences aren’t settled. Update it when they are.
 - **Background checks.** Order them in the screening company's own dashboard. The team page records only the outcome.
@@ -120,7 +128,7 @@ Run one copy of the server behind HTTPS, with a disk that is backed up:
 | `PUBLIC_URL` | The address of the website, such as `https://example.com`. Links in emails and the pictures in shared links use it |
 | `TRUST_PROXY=1` | Set this only when a proxy you control is in front |
 
-Create the first team account with `ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run admin`. Never run `npm run seed` there.
+Create the first team account with `ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run admin`, then sign in and turn on the second sign-in code straight away. Run it again to set a new password, which doesn't remove the code. Never run `npm run seed` there.
 
 ### With Render
 
@@ -129,7 +137,7 @@ Create the first team account with `ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run a
 1. Create a Render account, and sign in with GitHub so that Render can see this repository.
 2. Choose New, then Blueprint, and pick `apronknock`. Leave `PUBLIC_URL` empty when it asks, and add a card.
 3. Wait until it says Live. The address ends in `onrender.com`.
-4. Open the service’s Shell and create the team account: `ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a long password' npm run admin`
+4. Open the service’s Shell and create the team account: `ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a long password' npm run admin`. Then sign in and turn on the second sign-in code.
 5. To use your own domain, add it under Settings, Custom Domains, and copy the records it shows to the place where you bought the domain.
 6. Once the domain opens the website, set `PUBLIC_URL` to `https://apronknock.com` under Environment. Until then, search engines are told to stay away.
 

@@ -35,12 +35,36 @@ export const PAY_KINDS: { kind: PayKind; label: string; about: string }[] = [
 ]
 export const payLabel = (k: PayKind) => PAY_KINDS.find(x => x.kind === k)!.label
 
-/** saved: charged after the visit. due: being charged now. */
-export type PayStatus = 'saved' | 'due' | 'paid' | 'failed'
+/** saved: charged after the visit. due: being charged now. waived: the team cancelled a late fee before it was paid. */
+export type PayStatus = 'saved' | 'due' | 'paid' | 'failed' | 'waived'
 export interface PayMethod { id: number; kind: PayKind; label: string }
 /** visit: the visit itself. late: for the cook, after a late cancellation. */
 export type PayFor = 'visit' | 'late'
-export interface Tip { cents: number; status: PayStatus }
-export interface Payment { for: PayFor; cents: number; status: PayStatus; method: string; at: string }
+/** `back` is what was given back. The client sees all of it, the cook only what was taken off their pay. */
+export interface Tip { cents: number; status: PayStatus; back: number }
+export interface Payment { for: PayFor; cents: number; status: PayStatus; method: string; at: string; back: number }
 export interface PaymentLine extends Omit<Payment, 'for'> { for: PayFor | 'tip'; bookingId: number; with: string; slot: string | null }
 export interface Payments { mode: PayMode; methods: PayMethod[]; payments: PaymentLine[] }
+
+/**
+ * Why the team gives money back or cancels a late fee. Only the team sees the reason.
+ * There is no rule yet about when a client gets money back, so the team decides each time.
+ */
+export const REFUND_REASONS = [
+  { key: 'emergency', label: 'Illness or an emergency' },
+  { key: 'visit', label: 'Something went wrong with the visit' },
+  { key: 'food', label: 'Something was wrong with the food' },
+  { key: 'mistake', label: 'Charged by mistake' },
+  { key: 'goodwill', label: 'Goodwill' },
+] as const
+export const REFUND_KEYS = REFUND_REASONS.map(r => r.key)
+export const refundReason = (key: string) => REFUND_REASONS.find(r => r.key === key)?.label ?? ''
+/** cook: it is taken off the cook's pay. us: the cook keeps the money and the business pays. */
+export type RefundPayer = 'cook' | 'us'
+/** One charge on the team's page. */
+export interface TeamPayment {
+  bookingId: number; what: PayFor | 'tip'; client: string; clientEmail: string; cook: string; slot: string | null; cents: number; status: PayStatus
+  /** Given back already, and the most that can come off the cook's pay. */
+  back: number; cookLeft: number
+  refunds: { cents: number; payer: RefundPayer; status: 'due' | 'paid' | 'failed'; at: string }[]
+}

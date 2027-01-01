@@ -1,0 +1,83 @@
+import { DatabaseSync } from 'node:sqlite'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { digits, stepAt } from '../server/src/codes.ts'
+import { DESK, PASSWORD, PHONE, api, as, bookedVisit, button, finishVisit, fits, setHour, shot } from './help.ts'
+
+const clean = async (p: Page) => expect((await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => `${v.id} ${v.nodes[0]!.html.slice(0, 160)}`)).toEqual([])
+
+test('a team member turns on the second code, signs in with it, and gets in without the phone', async ({ browser, request }) => {
+  // A second person, so that the sample team account stays as it is for the other tests.
+  const db = new DatabaseSync(process.env.E2E_DB!)
+  db.exec('PRAGMA busy_timeout=5000')
+  db.exec("INSERT OR IGNORE INTO users(email,pass,role,name) SELECT 'second@example.com', pass, 'admin', 'Team' FROM users WHERE email='team@example.com'")
+  db.close()
+  const p = await as(browser, request, null, PHONE)
+  const signIn = async () => { await p.goto('/login'); await p.getByLabel('Email').fill('second@example.com'); await p.getByLabel('Password', { exact: true }).fill(PASSWORD); await button(p, 'Sign in').click() }
+  await signIn()
+  await expect(p).not.toHaveURL(/login/)
+  await p.goto('/account')
+  await button(p, 'Turn on the second code').click()
+  await p.getByLabel('Your password').fill(PASSWORD)
+  await button(p, 'Go on').click()
+  await expect(p.getByLabel('Square code to scan with your phone')).toBeVisible()
+  await fits(p); await clean(p); await shot(p, 'code-setup')
+  const key = (await p.getByText(/^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/).textContent())!.replace(/ /g, ''), step = stepAt()
+  await p.getByLabel('Code', { exact: true }).fill(digits(key, step))
+  await button(p, 'Turn it on').click()
+  await expect(p.getByText('Save your backup codes')).toBeVisible()
+  await shot(p, 'code-backups')
+  const spare = (await p.getByText(/^[A-Z2-7]{5}-[A-Z2-7]{5}/).textContent())!.split('\n')[0]!
+  await button(p, 'I saved them').click()
+  await expect(p.getByText('You have 10 backup codes left.', { exact: false })).toBeVisible()
+  await button(p, 'Sign out').click()
+  await signIn()
+  await expect(p.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
+  await p.getByLabel('Code', { exact: true }).fill('123')
+  await expect(button(p, 'Sign in')).toBeDisabled()
+  await p.getByLabel('Code', { exact: true }).fill(digits(key, step + 1))
+  await fits(p); await clean(p); await shot(p, 'code-enter')
+  await button(p, 'Sign in').click()
+  await expect(p.getByRole('heading', { name: 'Team' })).toBeVisible()
+  await p.goto('/account')
+  await button(p, 'Sign out').click()
+  await signIn()
+  await button(p, 'I don’t have my phone').click()
+  await p.getByLabel('Code', { exact: true }).fill(spare)
+  await button(p, 'Sign in').click()
+  await expect(p.getByRole('heading', { name: 'Team' })).toBeVisible()
+  await button(p, 'History').click()
+  await expect(p.getByText('Signed in with a backup code')).toBeVisible()
+})
+
+test('the team gives money back, and the history says who did', async ({ browser, request }) => {
+  const v = await bookedVisit(request, 'mei', 'Elena R.'), zone = (await api(request, 'mei', 'get', `/bookings/${v.id}`)).zone
+  setHour(v.id, zone)
+  await finishVisit(request, 'elena', v.id)
+  const team = await as(browser, request, 'team', PHONE)
+  await team.goto('/admin')
+  await button(team, 'Payments').click()
+  await team.getByLabel('Visit number, name or email').fill(String(v.id))
+  await button(team, 'Search').click()
+  await expect(team.getByText('Visit, Mei Tan with Elena Russo')).toHaveCount(1)
+  await button(team, new RegExp(`^Give money back for visit ${v.id}, visit`)).click()
+  await button(team, 'Another amount').click()
+  await team.getByLabel('Dollars').fill('12.50')
+  await button(team, 'It comes off the cook’s pay').click()
+  await button(team, 'Something was wrong with the food').click()
+  await fits(team); await clean(team); await shot(team, 'money-back')
+  await button(team, 'Give $12.50 back').click()
+  await expect(team.getByText(/^\$12\.50 given back on .*, taken off the cook’s pay$/)).toBeVisible()
+  await button(team, 'History').click()
+  await expect(team.getByText(`Gave $12.50 back to Mei Tan for the visit, taken off the cook’s pay: something was wrong with the food, visit ${v.id}`)).toBeVisible()
+  await expect(team.getByText(/^team@example\.com, /).first()).toBeVisible()
+  await fits(team); await clean(team); await shot(team, 'history')
+  await team.setViewportSize(DESK); await shot(team, 'history-wide')
+  const client = await as(browser, request, 'mei', PHONE)
+  await client.goto(`/visits/${v.id}`)
+  await expect(client.getByText('Given back')).toBeVisible()
+  await client.goto('/payments')
+  await expect(client.getByText('$12.50 given back to you')).toBeVisible()
+  await shot(client, 'money-back-client')
+})

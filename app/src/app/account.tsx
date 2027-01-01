@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { Page } from '../components/Page'
+import { SecondCode } from '../components/SecondCode'
 import { StateField, isState } from '../components/StateField'
 import { Button, Field, Panel, Problem, Row, Stack, T, Tick } from '../components/ui'
 import { api } from '../lib/api'
@@ -19,6 +20,7 @@ export default function Account() {
       {me && me.role !== 'admin' ? <Row><Button label="Payments" onPress={() => go.push('/payments')} /><Button label="Invite a friend" onPress={() => go.push('/invite')} /><Button kind="quiet" label="Questions and answers" onPress={() => go.push('/faq')} /></Row> : null}
       {me?.client?.household ? <Remembered h={me.client.household} /> : null}
       {me && me.role !== 'admin' ? <Alerts on={me.alerts} /> : null}
+      {me?.role === 'admin' ? <SecondCode /> : null}
       <Password />
       <Row><Button label="Sign out" onPress={() => void leave()} /></Row>
       {me && me.role !== 'admin' ? <Close /> : null}
@@ -85,7 +87,7 @@ function Close() {
   return (
     <Panel>
       <T bold>Delete your account?</T>
-      <T>Open visits are cancelled, and your name, email, address and allergies are removed. The other person keeps the messages from your visits. You can’t undo this.</T>
+      <T>Open visits are cancelled, and your name, email, address and allergies are removed. The other person keeps the messages you wrote in your visits. You can’t undo this.</T>
       <Field label="Your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />
       <Problem text={a.error} />
       <Row><Button kind="bad" busy={a.busy} disabled={!password} label="Delete my account" onPress={async () => { if (await a.run(() => api('POST', '/me/delete', { password }))) await leave() }} /><Button label="Keep my account" onPress={() => setOpen(false)} /></Row>

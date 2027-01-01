@@ -14,7 +14,7 @@ export default function Earnings() {
   const go = useRouter(), c = useTheme(), wide = useWide(700), { data: e, error, load } = useLoad<Data>('/me/earnings'), a = useAction()
   const sheet = () => a.run(async () => {
     const usd = (cents: number) => (cents / 100).toFixed(2), l = await api<EarningLine[]>('GET', '/me/earnings/lines')
-    saveFile('my-visits.csv', 'text/csv', csv([['Date', 'Client', 'Hours', 'Visit ($)', 'Late cancellation ($)', 'Tip ($)', 'Miles there and back (estimate)', 'Paid'], ...l.map(x => [x.date, x.with, x.hours, usd(x.visitCents), usd(x.lateCents), usd(x.tipCents), x.miles ?? '', x.paid ? 'Yes' : 'No'])]))
+    saveFile('my-visits.csv', 'text/csv', csv([['Date', 'Client', 'Hours', 'Visit ($)', 'Late cancellation ($)', 'Tip ($)', 'Taken off ($)', 'Miles there and back (estimate)', 'Paid'], ...l.map(x => [x.date, x.with, x.hours, usd(x.visitCents), usd(x.lateCents), usd(x.tipCents), usd(x.backCents), x.miles ?? '', x.paid ? 'Yes' : 'No'])]))
   })
   const big = (name: string, cents: number, visits: number) => <Card style={{ flexBasis: wide ? '30%' : name === 'Coming up' ? '100%' : '44%', flexGrow: 1, gap: 2, padding: wide ? 16 : 12 }}><T soft>{name}</T><T size="title" role="none">{dollars(cents)}</T><T>{visits} {visits === 1 ? 'visit' : 'visits'}</T></Card>
   return (
@@ -24,6 +24,7 @@ export default function Earnings() {
         {e.mode === 'practice' ? <Panel><T bold>Practice mode</T><T>No real money moves yet, so these amounts show what you would have been paid.</T></Panel> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>{big('Coming up', e.ahead.cents, e.ahead.visits)}{big('This month', e.month.cents, e.month.visits)}{big('All finished visits', e.all.cents, e.all.visits)}</View>
         {e.tipCents || e.lateCents ? <T>{[e.tipCents && `${dollars(e.tipCents)} in tips`, e.lateCents && `${dollars(e.lateCents)} for late cancellations`].filter(Boolean).join(' and ')} on top of that.</T> : null}
+        {e.backCents ? <T>{dollars(e.backCents)} was taken off again, because clients got money back.</T> : null}
         {e.waiting ? <T>{dollars(e.waiting)} is for finished visits that aren’t paid yet.</T> : null}
         {e.next ? <Panel><T bold>Your next visit</T><T>You earn {dollars(e.next.cents)} on {longSlot(e.next.slot, e.next.hours)}, with {e.next.with}</T><Row><Button label="Open the visit" onPress={() => go.push({ pathname: '/visits/[id]', params: { id: e.next!.id } })} /></Row></Panel> : null}
         {e.months.length ? <Stack>

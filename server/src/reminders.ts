@@ -44,5 +44,7 @@ export function remind(db: Db, at: Date = new Date()) {
       db.run('UPDATE bookings SET reminded=3 WHERE id=?', b.id)
     }
     db.run("DELETE FROM notices WHERE at<datetime('now','-90 days')")
+    db.run("DELETE FROM emails WHERE at<datetime('now','-30 days')")
+    for (const t of ['resets', 'tickets', 'sessions']) db.run(`DELETE FROM ${t} WHERE expires_at<?`, Date.now())
   })
 }

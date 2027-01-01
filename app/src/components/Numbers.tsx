@@ -14,7 +14,7 @@ export function Numbers() {
   const cell = (t: string | number, bold?: boolean, first?: boolean) => <T role={bold ? 'columnheader' : 'cell'} bold={bold} style={{ flex: first ? 1.4 : 1, textAlign: first ? 'left' : 'right' }}>{t}</T>
   return <Stack gap={22}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-      {box('Finished visits', String(n.finished), `${dollars(n.moneyCents)} for the cooks`)}
+      {box('Finished visits', String(n.finished), `${dollars(n.moneyCents)} for the cooks${n.backCents ? `, ${dollars(n.backCents)} given back to clients` : ''}`)}
       {box('Repeat customers', `${share}%`, `${n.repeat} of ${n.customers} came back for another visit`)}
       {box('Booked ahead', String(n.booked), `${n.regular} regular ${n.regular === 1 ? 'visit' : 'visits'} running`)}
       {box('Rating', n.rating ? n.rating.toFixed(1) : 'None yet', `From ${n.reviews} reviews`)}

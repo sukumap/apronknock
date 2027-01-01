@@ -41,6 +41,7 @@ const FAQ: [group: string, list: [question: string, answer: string][]][] = [
     ['What does one meal cost?', 'The cook’s page shows an estimate for the number of people and the length you choose. Groceries are not in it.'],
     ['How can I pay?', 'Credit or debit card, Apple Pay, Google Pay, PayPal or a US bank account. The app is in practice mode for now, so no real money moves.'],
     ['Should I tip?', 'It is up to you. After a finished visit you can leave a tip in the app, and all of it goes to the cook.'],
+    ['Can I get money back?', 'Write to us if something went wrong, or if you had to cancel late because of an emergency. Our team looks at each case and can cancel a late fee or give money back.'],
     ['When am I charged?', 'After the visit is finished. You choose how to pay when you book. If a payment fails, you can choose another way to pay.'],
   ]],
   ['Cooking with us', [

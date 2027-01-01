@@ -1,3 +1,4 @@
+import type { Me } from '@cook/shared'
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 
@@ -14,6 +15,10 @@ const SERVER = findServer()
 /** The address of the website, for links people send to each other. */
 export const siteUrl = () => SERVER || (Platform.OS === 'web' ? location.origin : '')
 export const photoUrl = (id: string) => `${SERVER}/api/photos/${id}`
+
+/** What the server answers after a sign-in. With only a `ticket` it still wants the second code. */
+export interface SignedIn { token: string; me: Me }
+export type SignIn = SignedIn | { ticket: string }
 
 export class ApiError extends Error {
   status: number

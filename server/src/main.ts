@@ -18,6 +18,8 @@ const app = await buildApp(db, {
   publicUrl: process.env.PUBLIC_URL || undefined,
   forecast: process.env.WEATHER === 'off' ? undefined : weatherService(process.env.PUBLIC_URL || undefined),
   showResetLink: !production,
+  // On your own computer the sample team account works without one.
+  requireTeamCode: production,
   limitSignIns: Number(process.env.SIGN_IN_LIMIT) || undefined,
   trustProxy: process.env.TRUST_PROXY === '1', log: true,
 })

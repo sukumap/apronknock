@@ -3,7 +3,8 @@ import { promisify } from 'node:util'
 import type { Db, Row } from './db.ts'
 
 const derive = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>
-const SESSION_DAYS = 60
+/** The team sees private details, so its members sign in more often. */
+const SESSION_DAYS = 60, TEAM_DAYS = 7
 
 export async function hashPassword(password: string) {
   const salt = randomBytes(16)
@@ -23,7 +24,7 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
 export function startSession(db: Db, userId: number) {
   const token = randomBytes(32).toString('base64url')
   db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now())
-  db.run('INSERT INTO sessions VALUES(?,?,?)', digest(token), userId, Date.now() + SESSION_DAYS * 864e5)
+  db.run('INSERT INTO sessions VALUES(?,?,?)', digest(token), userId, Date.now() + (db.get('SELECT role FROM users WHERE id=?', userId)?.role === 'admin' ? TEAM_DAYS : SESSION_DAYS) * 864e5)
   return token
 }
 export const endSession = (db: Db, token: string) => db.run('DELETE FROM sessions WHERE token_hash=?', digest(token))

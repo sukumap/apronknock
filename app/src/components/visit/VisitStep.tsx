@@ -17,7 +17,7 @@ import { avoiding } from './types'
 import type { StepProps } from './types'
 
 const by = (m: string) => (m ? ` with ${m}` : '')
-const PAY: Record<PayStatus, (method: string) => string> = { saved: m => `Charged after the visit${by(m)}`, due: () => 'Being charged', paid: m => `Paid${by(m)}`, failed: () => 'Didn’t go through' }
+const PAY: Record<PayStatus, (method: string) => string> = { saved: m => `Charged after the visit${by(m)}`, due: () => 'Being charged', paid: m => `Paid${by(m)}`, failed: () => 'Didn’t go through', waived: () => 'Cancelled by our team' }
 const STAGES: Record<CheckStage, string> = { before: 'Before the visit', arrival: 'When you arrive', finish: 'Before you leave' }
 
 export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): void }) {
@@ -38,13 +38,14 @@ export function VisitStep({ b, act, busy, open }: StepProps & { open(s: Step): v
       <Arrival {...{ b, act, busy }} />
       <Panel>
         <Fact name="When">{b.slot ? longSlot(b.slot, b.hours) : 'Not agreed yet'}</Fact>
-        <Fact name="Where">{b.street ?? (cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>
+        <Fact name="Where">{b.street ?? (b.stopped ? `${b.city}, ${b.state}. Our team has paused your account, so the address is hidden. Write to us.` : cook && !going && b.status !== 'completed' ? `${b.city}, ${b.state}. You get the address once it is booked.` : `${b.city}, ${b.state}`)}</Fact>
         {b.entryNotes ? <Fact name="Getting in">{b.entryNotes}</Fact> : null}
         <Fact name="Dishes"><Stack gap={2}>{b.dishes.length ? b.dishes.map(d => <T bold key={d.id}>{d.name}, {d.servings} servings</T>) : <T bold>None yet</T>}</Stack></Fact>
         <Fact name="Avoid">{avoiding(b)}</Fact>
         {b.slot ? <Fact name="Eat by">{longDate(eatBy(b.slot))}</Fact> : null}
         <Fact name={cook ? 'You earn' : 'Price'}>{`${dollars(cook ? b.rateCents * b.hours : b.totalCents)} for ${b.hours} hours${cookShops ? ', plus the grocery receipt' : ''}`}</Fact>
         {b.payMode === 'off' ? <T soft size="small">The app doesn’t take payment yet. Agree with {b.with} how you will pay.</T> : b.payment ? <Fact name="Payment">{PAY[b.payment.status](b.payment.method)}</Fact> : null}
+        {b.payment?.back ? <Fact name={cook ? 'Taken off' : 'Given back'}>{dollars(b.payment.back)}</Fact> : null}
       </Panel>
       {going && b.slot ? <Row>
         {cook && b.street ? <Button label="Directions" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(b.street!)}`)} /> : null}

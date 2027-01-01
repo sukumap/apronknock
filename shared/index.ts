@@ -51,6 +51,8 @@ export const MAX_PICKS = 8
 export const MAX_DISHES = 12
 /** "Eat by" is this many days after the visit. */
 export const KEEP_DAYS = 2
+/** How long a cook still sees what the client avoids after a visit, in case of questions about the food. A guess. */
+export const NEEDS_DAYS = 30
 /** The cook can say "on my way" this many hours before the visit, and check in this many hours before. */
 export const WAY_HOURS = 3
 export const CHECK_IN_HOURS = 1
@@ -195,6 +197,7 @@ export interface Rating { stars: number; count: number }
 export interface Review { stars: number; body: string; by: string; at: string; /** The cook's public answer. */ reply: string }
 export interface CookPage extends CookCard { /** Taking a break. Nobody can send a new request. */ paused: boolean; zone: string; dates: string[]; open: Slot[]; /** The open times that leave room for a visit of each length. */ fits: Record<number, Slot[]>; menu: MenuDish[]; reviews: Review[] }
 
+export const CHECK_WORDS = { none: 'Not ordered', ordered: 'Ordered', clear: 'Clear', review: 'Needs review', notice_sent: 'First notice sent', rejected: 'Not approved' }
 export type CheckStatus = 'none' | 'ordered' | 'clear' | 'review' | 'notice_sent' | 'rejected'
 export interface Screening {
   profileReady: boolean
@@ -218,7 +221,11 @@ export interface CookProfile {
   cuisines: string[]; cuisine: string; menu: MenuDish[]
   dishes: Dish[]; screening: Screening
 }
-export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; /** The kinds of alert that go to the phone. */ phone: NoticeKind[]; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
+/** `needed`: the team page stays closed without it. `backups`: how many one-time codes are left. */
+export interface CodeState { on: boolean; needed: boolean; backups: number }
+/** For the app on the phone. `qr` has one string of 0 and 1 for each line of the square. */
+export interface CodeSetup { key: string; link: string; qr: string[] }
+export interface Me { id: number; role: AnyRole; name: string; email: string; alerts: boolean; /** The kinds of alert that go to the phone. */ phone: NoticeKind[]; /** Only for the team: the second code for signing in. */ code?: CodeState; client?: ClientProfile & { household: Household | null; favorites: number[] }; cook?: CookProfile }
 
 export type BookingStatus = 'requested' | 'countered' | 'planning' | 'booked' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export const OPEN_STATUSES: BookingStatus[] = ['requested', 'countered', 'planning', 'booked']
@@ -242,6 +249,10 @@ export interface Regular { every: number; status: 'asked' | 'on'; slot: Slot; ne
 export interface Booking extends BookingSummary {
   role: Role; clientName: string; cookName: string; cookId: number
   people: number; allergens: string[]; avoid: string; hasAllergy: boolean
+  /** The cook no longer sees what the client avoids, because the visit is over or never happened. */
+  needsHidden: boolean
+  /** The team has paused this cook, who then sees no address. Always false for the client. */
+  stopped: boolean
   rateCents: number; zone: string
   /** Only sent to the cook once the visit is booked. */
   street: string | null; entryNotes: string | null
@@ -274,6 +285,10 @@ export const NOTICE_KINDS: { kind: NoticeKind; label: string }[] = [
 export interface Notice { id: number; kind: NoticeKind; text: string; /** The page in the app it leads to. */ path: string; at: string; seen: boolean; /** It would have shown on the phone too. */ phone: boolean }
 export interface Notices { unread: number; list: Notice[] }
 
+/** What the team did, for the History tab. */
+export type LogKind = 'cooks' | 'reviews' | 'money' | 'signin' | 'other'
+export interface LogLine { id: number; kind: LogKind; /** The email of whoever did it. */ by: string; text: string; bookingId: number | null; at: string }
+
 export interface Arrival { code: string; wayAt: string | null; inAt: string | null; outAt: string | null }
 /** One of today's visits on the team's page. */
 export interface TodayVisit { id: number; cook: string; cookEmail: string; client: string; slot: Slot; hours: number; zone: string; place: string; done: boolean; arrival: Arrival; /** What needs a look, or empty. */ worry: '' | 'late' | 'overdue' }
@@ -289,13 +304,15 @@ export interface Earnings {
   waiting: number
   /** Tips and payments for late cancellations that came through. They are not in the amounts above. */
   tipCents: number; lateCents: number
+  /** What was taken off the cook's pay again, because the client got money back. */
+  backCents: number
   next: { id: number; slot: Slot; hours: number; with: string; cents: number } | null
   months: { month: string; visits: number; cents: number; miles: number; carCents: number; keepCents: number }[]
 }
-export interface EarningLine { date: string; with: string; hours: number; visitCents: number; lateCents: number; tipCents: number; miles: number | null; paid: boolean }
+export interface EarningLine { date: string; with: string; hours: number; visitCents: number; lateCents: number; tipCents: number; /** Money that went back to the client. */ backCents: number; miles: number | null; paid: boolean }
 export interface TeamNumbers {
   requests: number; planning: number; booked: number; finished: number; lost: { declined: number; cancelled: number; expired: number }
-  moneyCents: number; customers: number; repeat: number; regular: number; rating: number | null; reviews: number
+  moneyCents: number; /** Given back to clients. */ backCents: number; customers: number; repeat: number; regular: number; rating: number | null; reviews: number
   clients: number; cooksListed: number; cooksWaiting: number; invited: number; waitlist: number; waitlistStates: { state: string; people: number }[]
   weeks: { from: string; requests: number; finished: number; people: number }[]
 }

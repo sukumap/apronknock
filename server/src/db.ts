@@ -197,8 +197,36 @@ CREATE TABLE tips(
 /** What a person was reminded of once: 1 the cook has a request to answer, 2 the client can review the visit. */
 const NUDGES = `ALTER TABLE bookings ADD COLUMN nudged INTEGER NOT NULL DEFAULT 0;`
 
+/** What the team can do and who did it. `payments` is made again because its list of statuses can't be changed. */
+const TEAM = `
+ALTER TABLE users ADD COLUMN code_key TEXT;
+ALTER TABLE users ADD COLUMN code_new TEXT;
+ALTER TABLE users ADD COLUMN code_step INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN code_wrong INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN code_hour INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE backup_codes(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, PRIMARY KEY(user_id, code_hash)) STRICT;
+CREATE TABLE tickets(ticket_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL) STRICT;
+CREATE TABLE team_log(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, by_id INTEGER NOT NULL REFERENCES users(id), action TEXT NOT NULL, user_id INTEGER REFERENCES users(id),
+  booking_id INTEGER, detail TEXT NOT NULL DEFAULT '', cents INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE TRIGGER team_log_kept BEFORE DELETE ON team_log BEGIN SELECT RAISE(ABORT, 'The history can not be changed'); END;
+CREATE TRIGGER team_log_same BEFORE UPDATE ON team_log BEGIN SELECT RAISE(ABORT, 'The history can not be changed'); END;
+CREATE TABLE payments_new(
+  booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE, client_id INTEGER NOT NULL REFERENCES users(id), cook_id INTEGER NOT NULL REFERENCES users(id),
+  method_id INTEGER, method TEXT NOT NULL, cents INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('saved','due','paid','failed','waived')),
+  provider_ref TEXT, tries INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, what TEXT NOT NULL DEFAULT 'visit') STRICT;
+INSERT INTO payments_new(booking_id,client_id,cook_id,method_id,method,cents,status,provider_ref,tries,at,what) SELECT booking_id,client_id,cook_id,method_id,method,cents,status,provider_ref,tries,at,what FROM payments;
+DROP TABLE payments;
+ALTER TABLE payments_new RENAME TO payments;
+CREATE INDEX payments_due ON payments(status);
+CREATE TABLE refunds(
+  id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, what TEXT NOT NULL CHECK(what IN ('visit','late','tip')), cents INTEGER NOT NULL CHECK(cents>0),
+  payer TEXT NOT NULL CHECK(payer IN ('cook','us')), status TEXT NOT NULL DEFAULT 'due' CHECK(status IN ('due','paid','failed')), provider_ref TEXT, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;
+CREATE INDEX refunds_booking ON refunds(booking_id);
+`
+
 /** Add a new entry to change the database later. Never edit one that has been released. */
-const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES]
+const MIGRATIONS = [SCHEMA, PHOTOS, MENU, PAYMENTS, MORE, WAITLIST, SERIES, TALKS, PLACES, TOGETHER, MODERATION, ARRIVAL, NOTICES, LATE_AND_TIPS, NUDGES, TEAM]
 
 export type Row = Record<string, any>
 export type Value = string | number | null | Uint8Array
@@ -206,7 +234,7 @@ export type Value = string | number | null | Uint8Array
 export class Db {
   raw: DatabaseSync
   constructor(path: string) {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     this.raw = new DatabaseSync(path)
     this.raw.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000')
     const from = Number(this.get('PRAGMA user_version')!.user_version)

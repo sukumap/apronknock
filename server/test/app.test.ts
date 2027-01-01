@@ -6,7 +6,8 @@ import { beforeEach, test } from 'node:test'
 import { swapsFor, aisleOf, byAisle, LATE_CANCEL_HOURS, lateCents, ALLERGENS, CHECKLIST, dishWarning, mayContain, HOME_CREDITS, IDEAS, LENGTHS, MAX_PICKS, MENU, mealCents, reheating, PHOTO_CREDITS, addDays, localNow, slotDate, weekday, hoursUntil, bookableDates, hourRange, eatBy } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { chargeDue, practice } from '../src/payments.ts'
-import { closeOld } from '../src/bookings.ts'
+import { ACTIONS, closeOld } from '../src/bookings.ts'
+import { base32, digits, stepAt } from '../src/codes.ts'
 import { buildApp } from '../src/app.ts'
 import { Db } from '../src/db.ts'
 import { sendWaiting } from '../src/email.ts'
@@ -907,10 +908,10 @@ test('a tip is up to the client, goes to the cook once, and can be tried again',
   await fails(400, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 50, method: await wallet() })
   b = await act('sam', b, 'tip', { cents: 1500, method: await wallet('declined') })
   await chargeDue(db, practice)
-  assert.deepEqual((await see('sam', b)).tip, { cents: 1500, status: 'failed' })
+  assert.deepEqual((await see('sam', b)).tip, { cents: 1500, status: 'failed', back: 0 })
   await act('sam', b, 'tip', { cents: 2000, method: await wallet() })
   await chargeDue(db, practice)
-  assert.deepEqual((await see('rosa', b)).tip, { cents: 2000, status: 'paid' })
+  assert.deepEqual((await see('rosa', b)).tip, { cents: 2000, status: 'paid', back: 0 })
   await fails(409, 'sam', 'POST', `/bookings/${b.id}/tip`, { cents: 1000, method: await wallet() })
   assert.equal((await ok('rosa', 'GET', '/me/earnings')).tipCents, 2000)
   assert.deepEqual((await ok('rosa', 'GET', '/me/payments')).payments.map((p: any) => p.for).sort(), ['tip', 'visit'])
@@ -975,4 +976,225 @@ test('a missing amount can be filled in without booking again, and swaps leave o
   const risky = swapsFor('Tahini', { allergens: ['Peanuts'], avoid: '' }).filter(s => s.risk).map(s => s.name)
   assert.deepEqual(risky, ['Smooth peanut butter'])
   assert.deepEqual(swapsFor('Something new', { allergens: [], avoid: '' }), [])
+})
+
+/* ---------- who can see what ---------- */
+test('nobody else can open a visit or a question, or do anything with them', async () => {
+  const b = await booked(), cook = await rosa(), t = await ok('sam', 'POST', '/talks', { cookId: cook.id, body: 'Do you cook with nuts?' })
+  for (const who of ['mei', 'imani']) {
+    for (const path of [`/bookings/${b.id}`, `/talks/${t.id}`]) await fails(404, who, 'GET', path)
+    for (const action of Object.keys(ACTIONS)) await fails(404, who, 'POST', `/bookings/${b.id}/${action}`)
+    for (const action of ['message', 'report']) await fails(404, who, 'POST', `/talks/${t.id}/${action}`, { body: 'x' })
+  }
+  await fails(404, 'imani', 'GET', `/bookings/${b.id}/costs`)
+  for (const path of ['cooks', 'today', 'reviews', 'numbers', 'reports', 'waitlist', 'payments', 'history']) { await fails(401, null, 'GET', `/admin/${path}`); for (const who of ['sam', 'rosa']) await fails(403, who, 'GET', `/admin/${path}`) }
+  await fails(403, 'sam', 'POST', '/admin/payments/1/waive', { reason: 'goodwill' })
+  await fails(403, 'rosa', 'POST', '/admin/payments/1/refund', { what: 'visit', cents: 1, left: 1, payer: 'us', reason: 'goodwill' })
+})
+
+test('a cook sees allergies only while they matter', async () => {
+  const needs = { noAllergies: false, allergens: ['Peanuts'], avoid: 'kiwi' }, seen = async (b: Booking, who = 'rosa') => { const v = await see(who, b); return [v.allergens, v.avoid, v.hasAllergy, v.needsHidden] }
+  const open = [['Peanuts'], 'kiwi', true, false], shut = [[], '', false, true]
+  let b = await start(needs)
+  assert.deepEqual(await seen(b), open)
+  await act('rosa', b, 'decline')
+  assert.deepEqual([await seen(b), await seen(b, 'sam')], [shut, open])
+  b = await start(needs); await act('sam', b, 'cancel')
+  assert.deepEqual(await seen(b), shut)
+  b = await start(needs)
+  const day = (n: number) => `${addDays(new Date().toISOString().slice(0, 10), n)}T09`
+  db.run("UPDATE bookings SET status='completed', slot=? WHERE id=?", day(-10), b.id)
+  assert.deepEqual(await seen(b), open)
+  db.run('UPDATE bookings SET slot=? WHERE id=?', day(-40), b.id)
+  assert.deepEqual(await seen(b), shut)
+})
+
+test('a cook the team has paused sees no address, writes to no client and takes no visit', async () => {
+  const b = await booked(), waiting = await start(), id = b.cookId
+  const mine = await see('rosa', b)
+  assert.ok(mine.street && mine.arrival)
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { suspended: true })
+  const now = await see('rosa', b)
+  assert.deepEqual([now.street, now.entryNotes, now.arrival, now.stopped], [null, null, null, true])
+  assert.ok((await see('sam', b)).street)
+  await fails(403, 'rosa', 'POST', `/bookings/${b.id}/message`, { body: 'Where do you live?' })
+  await fails(403, 'rosa', 'POST', `/bookings/${waiting.id}/accept`, { slot: waiting.offered[0] })
+  const row = (await ok('team', 'GET', '/admin/cooks')).find((c: any) => c.id === id)
+  assert.deepEqual(row.waiting.map((w: any) => [w.id, w.email]), [[b.id, 'sam@example.com']])
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { suspended: false })
+  assert.ok((await see('rosa', b)).street)
+  db.run("UPDATE cooks SET cert_expires='2020-01-01' WHERE user_id=?", id)
+  assert.match(await fails(403, 'rosa', 'POST', `/bookings/${waiting.id}/accept`, { slot: waiting.offered[0] }), /approval/)
+  assert.ok((await see('rosa', b)).street, 'a visit that was booked before goes ahead')
+})
+
+test('a closed account leaves no name, door number or reset link behind', async () => {
+  const b = await booked({ noAllergies: false, avoid: 'kiwi' })
+  await act('sam', b, 'message', { body: 'Sam T. wrote this himself. Also hello.' })
+  await ok(null, 'POST', '/forgot', { email: 'sam@example.com' })
+  await ok('sam', 'POST', '/me/delete', { password: DEMO_PASSWORD })
+  const left = await see('rosa', b), auto = left.messages.filter(m => m.by === null).map(m => m.body).join('\n')
+  assert.ok(!/Sam/.test(auto) && /Former member/.test(auto), auto)
+  assert.ok(left.messages.some(m => m.body.startsWith('Sam T. wrote this')), 'typed messages stay')
+  const rest = JSON.stringify([await ok('rosa', 'GET', '/me/notices'), db.all('SELECT subject, body FROM emails'), db.get('SELECT street, door, has_allergy, avoid, zip FROM bookings WHERE id=?', b.id), db.all('SELECT * FROM resets')])
+  assert.ok(!/Sam T|kiwi|Sample Street/.test(rest), rest)
+  assert.deepEqual({ ...db.get('SELECT door, has_allergy FROM bookings WHERE id=?', b.id) }, { door: '', has_allergy: 0 })
+  assert.equal(db.all('SELECT * FROM resets').length, 0)
+})
+
+test('browsers are told to keep nothing private and run nothing foreign', async () => {
+  const r = await app.inject({ url: '/api/me', headers: { authorization: `Bearer ${tokens.sam}` } })
+  assert.equal(r.headers['cache-control'], 'no-store')
+  assert.match(String(r.headers['content-security-policy']), /script-src 'self';.*frame-ancestors 'none'/)
+  assert.equal(r.headers['strict-transport-security'], undefined)
+  const online = await buildApp(db, { trustProxy: true })
+  assert.match(String((await online.inject({ url: '/api/health', headers: { 'x-forwarded-proto': 'https' } })).headers['strict-transport-security']), /max-age/)
+})
+
+test('a link for a new password shows only on the computer that runs the server, and not too often', async () => {
+  const local = await buildApp(db, { showResetLink: true, limitSignIns: 1000 })
+  const forgot = async (remoteAddress: string) => (await local.inject({ method: 'POST', url: '/api/forgot', remoteAddress, payload: { email: 'sam@example.com' } })).json()
+  assert.ok((await forgot('127.0.0.1')).link)
+  assert.equal((await forgot('192.168.1.20')).link, undefined)
+  for (let i = 0; i < 6; i++) await forgot('127.0.0.1')
+  assert.equal(db.get("SELECT count(*) n FROM emails WHERE subject LIKE 'Choose a new %'")!.n, 5)
+})
+
+/* ---------- the second sign-in code ---------- */
+test('the digits are the ones phone apps show', () => {
+  const key = base32(Buffer.from('12345678901234567890'))
+  assert.equal(key, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ')
+  // The examples in RFC 6238, without their first two digits.
+  for (const [at, want] of [[59, '287082'], [1111111109, '081804'], [1234567890, '005924'], [20000000000, '353130']] as const) assert.equal(digits(key, stepAt(at * 1000)), want)
+})
+
+const signIn = (payload: object = { email: 'team@example.com', password: DEMO_PASSWORD }) => ok(null, 'POST', '/login', payload)
+/** The phone: every call gives the code of the next 30 seconds, because each works once. */
+const phone = (key: string) => { let step = stepAt() - 1; return () => { step++; return digits(key.replace(/ /g, ''), step) } }
+async function codeOn() {
+  const s = await ok('team', 'POST', '/me/code/start', { password: DEMO_PASSWORD }), next = phone(s.key), r = await ok('team', 'POST', '/me/code/confirm', { code: next() })
+  tokens.team = r.token
+  return { ...s, next, backups: r.codes as string[], me: r.me }
+}
+
+test('a team member signs in with a second code, and each code works once', async () => {
+  await fails(403, 'sam', 'POST', '/me/code/start', { password: DEMO_PASSWORD })
+  await fails(403, 'team', 'POST', '/me/code/start', { password: 'not the password' })
+  const other = (await signIn()).token
+  const { next, backups, me, link, qr } = await codeOn()
+  assert.match(link, /^otpauth:\/\/totp\/ApronKnock%3Ateam%40example\.com\?secret=[A-Z2-7]{32}&issuer=ApronKnock$/)
+  assert.ok(qr.length > 20 && qr.every((l: string) => l.length === qr.length))
+  assert.deepEqual([me.code, backups.length], [{ on: true, needed: false, backups: 10 }, 10])
+  tokens.other = other
+  await fails(401, 'other', 'GET', '/me')
+  const half = await signIn()
+  assert.deepEqual(Object.keys(half), ['ticket'], 'the password alone gives nothing away')
+  await fails(403, null, 'POST', '/login/code', { ticket: half.ticket, code: '000000' })
+  const code = next(), inside = await ok(null, 'POST', '/login/code', { ticket: half.ticket, code })
+  assert.equal(inside.me.email, 'team@example.com')
+  await fails(410, null, 'POST', '/login/code', { ticket: half.ticket, code: next() })
+  await fails(403, null, 'POST', '/login/code', { ticket: (await signIn()).ticket, code })
+  const spare = backups[0]!.toLowerCase().replace('-', ' ')
+  assert.equal((await ok(null, 'POST', '/login/code', { ticket: (await signIn()).ticket, code: spare })).me.code.backups, 9)
+  await fails(403, null, 'POST', '/login/code', { ticket: (await signIn()).ticket, code: spare })
+})
+
+test('an email link for a new password still asks for the second code', async () => {
+  const { backups } = await codeOn(), local = await buildApp(db, { showResetLink: true })
+  const { link } = (await local.inject({ method: 'POST', url: '/api/forgot', payload: { email: 'team@example.com' } })).json()
+  const r = await ok(null, 'POST', '/reset', { token: link.split('token=')[1], password: 'a brand new password' })
+  assert.deepEqual(Object.keys(r), ['ticket'])
+  await fails(401, 'team', 'GET', '/me')
+  assert.ok((await ok(null, 'POST', '/login/code', { ticket: r.ticket, code: backups[1] })).token)
+})
+
+test('guessing the second code stops after a few tries, and changing it needs the old one', async () => {
+  const { next, backups } = await codeOn()
+  await fails(403, 'team', 'POST', '/me/code/start', { password: DEMO_PASSWORD })
+  await fails(403, 'team', 'POST', '/me/code/off', { code: '123' })
+  const more = await ok('team', 'POST', '/me/code/backups', { code: next() })
+  assert.equal(more.codes.length, 10)
+  const { ticket } = await signIn()
+  await fails(403, null, 'POST', '/login/code', { ticket, code: backups[0] })
+  for (let i = 0; i < 14; i++) await fails(403, null, 'POST', '/login/code', { ticket, code: 'WRONG' })
+  await fails(429, null, 'POST', '/login/code', { ticket, code: more.codes[0] })
+  db.run('UPDATE users SET code_hour=0')
+  assert.ok((await ok(null, 'POST', '/login/code', { ticket, code: more.codes[0] })).token)
+  const off = await ok('team', 'POST', '/me/code/off', { code: more.codes[1] })
+  assert.equal(off.code.on, false)
+  assert.ok((await signIn()).token)
+  assert.deepEqual((await ok('team', 'GET', '/admin/history')).map((l: any) => l.text), ['Turned off the second sign-in code', 'Signed in with a backup code', 'Made new backup codes', 'Turned on the second sign-in code'])
+})
+
+test('a live server keeps the team page closed until the second code is on', async () => {
+  app = await buildApp(db, { limitSignIns: 1000, requireTeamCode: true })
+  assert.deepEqual((await ok('team', 'GET', '/me')).code, { on: false, needed: true, backups: 0 })
+  for (const path of ['cooks', 'today', 'reviews', 'numbers', 'reports', 'waitlist', 'payments', 'history']) assert.match(await fails(403, 'team', 'GET', `/admin/${path}`), /second sign-in code/)
+  const { next } = await codeOn()
+  await ok('team', 'GET', '/admin/cooks')
+  await fails(409, 'team', 'POST', '/me/code/off', { code: next() })
+})
+
+/* ---------- money back and the history ---------- */
+const back = (b: Booking, r: object) => ok('team', 'POST', `/admin/payments/${b.id}/refund`, { what: 'visit', payer: 'us', reason: 'food', ...r })
+test('the team gives money back, never more than was paid, and says who pays for it', async () => {
+  const b = await finish(await booked()), url = `/admin/payments/${b.id}/refund`, all = b.totalCents, was = await ok('rosa', 'GET', '/me/earnings')
+  await act('sam', b, 'tip', { cents: 1000, method: await wallet() })
+  const r = { what: 'visit', payer: 'us', reason: 'food' }
+  await fails(400, 'team', 'POST', url, { ...r, cents: all + 1, left: all })
+  await fails(400, 'team', 'POST', url, { ...r, cents: 0, left: all })
+  await fails(400, 'team', 'POST', url, { ...r, cents: 100, left: all, reason: 'because' })
+  await fails(404, 'team', 'POST', url, { ...r, what: 'late', cents: 100, left: all })
+  let rows = await back(b, { cents: 2500, left: all })
+  assert.deepEqual(rows.map((p: any) => [p.what, p.cents, p.back]).sort(), [['tip', 1000, 0], ['visit', all, 2500]])
+  await fails(409, 'team', 'POST', url, { ...r, cents: 2500, left: all })
+  assert.equal((await see('sam', b)).payment!.back, 2500)
+  assert.equal((await see('rosa', b)).payment!.back, 0, 'the cook keeps the pay, and isn’t told')
+  await back(b, { cents: all - 2500, left: all - 2500, payer: 'cook' })
+  await back(b, { what: 'tip', cents: 1000, left: 1000, payer: 'cook' })
+  await fails(400, 'team', 'POST', url, { ...r, cents: 1, left: 0 })
+  const now = await ok('rosa', 'GET', '/me/earnings'), line = (await ok('rosa', 'GET', '/me/earnings/lines')).at(-1)
+  assert.deepEqual([now.backCents, now.all.cents, line.backCents], [all - 2500 + 1000, was.all.cents, all - 2500 + 1000])
+  assert.deepEqual([(await see('rosa', b)).payment!.back, (await see('sam', b)).tip!.back], [all - 2500, 1000])
+  const told = async (who: string) => (await ok(who, 'GET', '/me/notices')).list.map((n: any) => n.text)
+  assert.ok((await told('sam')).includes('You get $25 back from a visit'))
+  assert.equal((await told('rosa')).filter((t: string) => /taken off your pay/.test(t)).length, 2)
+  assert.equal((await ok('team', 'GET', '/admin/numbers')).backCents, all + 1000)
+  assert.deepEqual((await ok('team', 'GET', '/admin/payments?find=sam%20t')).length, 2)
+  assert.deepEqual(await ok('team', 'GET', '/admin/payments?find=nobody'), [])
+})
+
+test('a late fee can be cancelled before it is paid, and given back after', async () => {
+  let b = await booked()
+  db.run(`UPDATE bookings SET late_method=(SELECT id FROM pay_methods WHERE id=?) WHERE id=?`, await wallet('declined'), b.id)
+  soon(b, 5); b = await act('sam', b, 'cancel', { sure: true })
+  await fails(409, 'team', 'POST', `/admin/payments/${b.id}/refund`, { what: 'late', cents: 100, left: b.payment!.cents, payer: 'cook', reason: 'emergency' })
+  await ok('team', 'POST', `/admin/payments/${b.id}/waive`, { reason: 'emergency' })
+  assert.equal((await see('sam', b)).payment!.status, 'waived')
+  await fails(409, 'team', 'POST', `/admin/payments/${b.id}/waive`, { reason: 'emergency' })
+  await fails(409, 'sam', 'POST', `/bookings/${b.id}/pay`, { method: await wallet() })
+  assert.deepEqual([(await ok('rosa', 'GET', '/me/earnings')).lateCents, (await ok('rosa', 'GET', '/me/earnings/lines')).filter((l: any) => l.lateCents).length], [0, 0])
+  await ok('sam', 'POST', '/me/delete', { password: DEMO_PASSWORD })
+  const lines = await ok('team', 'GET', '/admin/history')
+  assert.match(lines[0].text, /^Cancelled the late fee of \$\d+ for Former member: illness or an emergency$/, 'a closed account isn’t named')
+  assert.equal(lines[0].bookingId, b.id)
+})
+
+test('the history says who did what, and nobody can change it', async () => {
+  const id = (await ok('team', 'GET', '/admin/cooks')).find((c: any) => c.name === 'Noor Haddad').id
+  await ok('noor', 'PUT', '/me/cook/certificate', { issuer: 'ServSafe', number: 'A1', expires: '2030-01-01' })
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true })
+  await ok('team', 'PATCH', `/admin/cooks/${id}`, { certVerified: true })
+  await fails(409, 'team', 'PATCH', `/admin/cooks/${id}`, { interviewPassed: true, check: 'ordered' })
+  assert.equal((await ok('team', 'GET', '/admin/cooks')).find((c: any) => c.id === id).cook.screening.interviewPassed, false, 'all or nothing')
+  const review = (await ok('team', 'GET', '/admin/reviews')).find((r: any) => r.cook === 'Wei Lin' && !r.hidden)
+  await ok('team', 'POST', `/admin/reviews/${review.id}`, { hidden: 'fake' })
+  await ok(null, 'POST', '/waitlist', { email: 'new@example.com', city: 'Reno', state: 'NV' })
+  await ok('team', 'POST', `/admin/waitlist/${(await ok('team', 'GET', '/admin/waitlist'))[0].id}/remove`)
+  const lines = await ok('team', 'GET', '/admin/history')
+  assert.deepEqual(lines.map((l: any) => [l.kind, l.by, l.text]), [['other', 'team@example.com', 'Took someone in NV off the waitlist'],
+    ['reviews', 'team@example.com', 'Hid a review about Wei Lin: probably not written about a real visit'], ['cooks', 'team@example.com', 'Checked the certificate of Noor Haddad']])
+  assert.deepEqual((await ok('team', 'GET', `/admin/history?before=${lines[1].id}`)).length, 1)
+  assert.throws(() => db.run('DELETE FROM team_log'), /can not be changed/)
+  assert.throws(() => db.run("UPDATE team_log SET detail=''"), /can not be changed/)
 })

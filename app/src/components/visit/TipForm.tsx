@@ -11,8 +11,8 @@ export function TipForm({ b, act, busy }: StepProps) {
   const [open, setOpen] = useState(false), price = b.rateCents * b.hours
   if (b.payMode === 'off') return null
   const t = b.tip
-  if (b.role === 'cook') return t?.status === 'paid' ? <Panel><T bold>{b.with} left you a tip of {dollars(t.cents)}</T><T>All of it is yours.</T></Panel> : null
-  if (t && t.status !== 'failed') return <Panel><T bold>{t.status === 'paid' ? `You left ${b.with} a tip of ${dollars(t.cents)}` : `Your tip of ${dollars(t.cents)} is being charged`}</T></Panel>
+  if (b.role === 'cook') return t?.status === 'paid' ? <Panel><T bold>{b.with} left you a tip of {dollars(t.cents)}</T><T>{t.back ? `${dollars(t.back)} of it was given back.` : 'All of it is yours.'}</T></Panel> : null
+  if (t && t.status !== 'failed') return <Panel><T bold>{t.status === 'paid' ? `You left ${b.with} a tip of ${dollars(t.cents)}` : `Your tip of ${dollars(t.cents)} is being charged`}</T>{t.back ? <T>{dollars(t.back)} was given back to you.</T> : null}</Panel>
   return <>
     {t ? <Panel><T bold bad>Your tip of {dollars(t.cents)} didn’t go through</T></Panel> : null}
     {open ? <Form {...{ b, act, busy, price }} close={() => setOpen(false)} /> : <Row><Button label={t ? 'Try the tip again' : `Leave ${b.with} a tip`} onPress={() => setOpen(true)} /></Row>}

@@ -12,7 +12,7 @@ export const backups = (path: string) => (existsSync(backupDir(path)) ? readdirS
 export function backup(db: Db, path: string, day = new Date().toISOString().slice(0, 10)): string | null {
   const dir = backupDir(path), to = join(dir, `${day}.db`), half = `${to}.part`
   if (existsSync(to)) return null
-  mkdirSync(dir, { recursive: true }); rmSync(half, { force: true })
+  mkdirSync(dir, { recursive: true, mode: 0o700 }); rmSync(half, { force: true })
   // Written under another name first, so a copy that was cut short never looks finished.
   db.run('VACUUM INTO ?', half); renameSync(half, to)
   for (const old of backups(path).slice(0, -KEEP_BACKUPS)) rmSync(join(dir, old))
@@ -31,7 +31,7 @@ export function askRestore(path: string, day: string) {
 /** Call before opening the database. What was there until now is kept as "before-restore". */
 export function finishRestore(path: string): boolean {
   if (!existsSync(`${path}.restore`)) return false
-  mkdirSync(backupDir(path), { recursive: true })
+  mkdirSync(backupDir(path), { recursive: true, mode: 0o700 })
   for (const end of ['-wal', '-shm', '']) { const old = join(backupDir(path), `before-restore.db${end}`); rmSync(old, { force: true }); if (existsSync(path + end)) renameSync(path + end, old) }
   renameSync(`${path}.restore`, path)
   return true

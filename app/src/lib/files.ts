@@ -19,9 +19,9 @@ export function calendarFile(b: Booking, now = new Date()): string {
 }
 /** What the client paid for one visit, as plain text. In practice mode it says so at the top, so nobody takes it for a real one. */
 export function receipt(b: Booking, name: string): string {
-  const cook = b.rateCents * b.hours, fee = serviceFee(cook), tip = b.tip?.status === 'paid' ? b.tip.cents : 0
+  const cook = b.rateCents * b.hours, fee = serviceFee(cook), tip = b.tip?.status === 'paid' ? b.tip.cents : 0, back = (b.payment?.back ?? 0) + (b.tip?.back ?? 0)
   return [...(b.payMode === 'practice' ? ['PRACTICE MODE. This is not a real receipt, and no money was paid.', ''] : []), `${APP_NAME} receipt, visit ${b.id}`, `For: ${name}`, `Cook: ${b.cookName}`, longSlot(b.slot!, b.hours), `Dishes: ${b.dishes.map(d => d.name).join(', ')}`, '',
-    `${b.hours} hours at ${dollars(b.rateCents)}: ${dollars(cook)}`, ...(fee ? [`Service fee: ${dollars(fee)}`] : []), ...(tip ? [`Tip: ${dollars(tip)}`] : []), `Total: ${dollars(cook + fee + tip)}`, `Paid with: ${b.payment!.method}`, '', `Groceries are not included. Questions: ${CONTACT_EMAIL}`].join('\n')
+    `${b.hours} hours at ${dollars(b.rateCents)}: ${dollars(cook)}`, ...(fee ? [`Service fee: ${dollars(fee)}`] : []), ...(tip ? [`Tip: ${dollars(tip)}`] : []), `Total: ${dollars(cook + fee + tip)}`, ...(back ? [`Given back: ${dollars(back)}`, `You paid: ${dollars(cook + fee + tip - back)}`] : []), `Paid with: ${b.payment!.method}`, '', `Groceries are not included. Questions: ${CONTACT_EMAIL}`].join('\n')
 }
 /** Rows for a spreadsheet. A cell that looks like a formula gets a quote in front, so that it stays text. */
 export const csv = (rows: (string | number)[][]) => '\uFEFF' + rows.map(r => r.map(x => { const s = typeof x === 'string' && /^[=+\-@\t\r]/.test(x) ? `'${x}` : String(x); return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }).join(',')).join('\r\n') + '\r\n'

@@ -6,17 +6,21 @@ import fastifyStatic from '@fastify/static'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MAX_TIP, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
+import { ALLERGENS, CUISINES, DIETS, HIDE_KEYS, LENGTHS, MAX_OFFERS, MAX_PICKS, MAX_RADIUS, MAX_REPLIES, MAX_TIP, MILE_TENTHS, NOTICE_KINDS, PAY_KINDS, REFUND_KEYS, START_HOURS, STATES, ZONES, bookableDates, slotDate, slotHour } from '@cook/shared'
 import type { AnyRole, Me, Notices, PayKind, Role } from '@cook/shared'
 import { DUMMY_HASH, checkPassword, endSession, hashPassword, startSession, userFor } from './auth.ts'
-import { act, cancelAll, closeOld, costs, list, request, today, view } from './bookings.ts'
+import { codeOf, confirmKey, dropCode, giveTicket, newBackups, newKey, useCode, useTicket } from './codes.ts'
+import { act, closeOld, costs, list, request, stoppedCook, today, view } from './bookings.ts'
 import type { NewRequest } from './bookings.ts'
-import { FORMER, cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
+import { cookPage, cookProfile, findCooks, openSlots, takenSlots } from './cooks.ts'
 import type { Db, Row } from './db.ts'
 import { sendWaiting } from './email.ts'
 import type { Mailer } from './email.ts'
 import { Oops, must } from './errors.ts'
-import { addMethod, chargeDue, paymentsFor, practice, removeMethod } from './payments.ts'
+import { leave } from './leave.ts'
+import { history, log } from './log.ts'
+import { addMethod, chargeDue, giveBack, paymentsFor, practice, removeMethod, teamPayments, waiveFee } from './payments.ts'
+import type { Refund } from './payments.ts'
 import { MAX_PHOTO_BYTES, dropUnused, readPhoto, savePhoto } from './photos.ts'
 import { inviteOf, inviterId, inviterName } from './invites.ts'
 import { earningLines, earnings, teamNumbers } from './numbers.ts'
@@ -61,10 +65,16 @@ export interface Options {
   publicUrl?: string
   /** Shows the link for a new password on the page instead of only emailing it. Never turn this on where other people can reach the server. */
   showResetLink?: boolean
+  /** The team page stays closed for a team member until they have a second code for signing in. */
+  requireTeamCode?: boolean
   /** Where the weather for a visit comes from. Leave out to go without. */
   forecast?: Forecast
   log?: boolean
 }
+
+/** The pages run only their own scripts and talk only to this server, so text that somebody typed can never act as a program. */
+const CONTENT_RULES = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const HERE = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
 
 export async function buildApp(db: Db, o: Options = {}) {
   const app = Fastify({ logger: o.log ? { level: 'warn' } : false, trustProxy: o.trustProxy ?? false, bodyLimit: 100_000,
@@ -76,8 +86,12 @@ export async function buildApp(db: Db, o: Options = {}) {
   const mail = () => { if (o.mailer) void sendWaiting(db, o.mailer).catch(e => app.log.error(e)) }
   const strict = { config: { rateLimit: { max: o.limitSignIns ?? 10, timeWindow: '1 minute' } } }
 
-  app.addHook('onSend', async (_q, r) => {
-    r.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'same-origin').header('X-Frame-Options', 'DENY')
+  app.addHook('onSend', async (q, r) => {
+    r.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'same-origin').header('X-Frame-Options', 'DENY').header('Cross-Origin-Opener-Policy', 'same-origin')
+      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()').header('Content-Security-Policy', CONTENT_RULES)
+    if (q.protocol === 'https') r.header('Strict-Transport-Security', 'max-age=31536000')
+    // Answers can hold addresses and messages, so no browser or proxy keeps a copy.
+    if (q.url.startsWith('/api/') && !r.hasHeader('Cache-Control')) r.header('Cache-Control', 'no-store')
   })
   app.setErrorHandler((e: Error & { statusCode?: number; validation?: { instancePath: string; params: Record<string, unknown> }[] }, q, r) => {
     if (e.validation) {
@@ -101,11 +115,15 @@ export async function buildApp(db: Db, o: Options = {}) {
     must(!roles.length || roles.includes(u.role), 'Your account can’t do that.', 403)
     return u
   }
+  /** Someone in the team, with everything this server asks of them. */
+  const team = (q: FastifyRequest): Row => { const u = user(q, 'admin'); must(!o.requireTeamCode || u.code_key, 'Turn on the second sign-in code first.', 403); return u }
+  /** Signs someone in, or asks for the second code when they have one. */
+  const enter = (id: number) => { const u = db.get('SELECT * FROM users WHERE id=?', id)!; return u.code_key ? { ticket: giveTicket(db, id) } : { token: startSession(db, id), me: me(u) } }
   const idOf = (q: FastifyRequest) => (q.params as { id: number }).id
   const me = (u: Row): Me => {
     const base = { id: u.id, role: u.role, name: u.name, email: u.email, alerts: !!u.alerts, phone: JSON.parse(u.phone) }
     if (u.role === 'cook') return { ...base, cook: cookProfile(db, u.id) }
-    if (u.role === 'admin') return base
+    if (u.role === 'admin') return { ...base, code: codeOf(db, u, !!o.requireTeamCode) }
     const c = db.get('SELECT * FROM clients WHERE user_id=?', u.id)!
     return { ...base, client: { street: c.street, city: c.city, state: c.state, zip: c.zip, entryNotes: c.entry_notes, household: c.household ? JSON.parse(c.household) : null,
       favorites: db.all('SELECT cook_id FROM favorites WHERE client_id=?', u.id).map(f => f.cook_id) } }
@@ -135,17 +153,23 @@ export async function buildApp(db: Db, o: Options = {}) {
     const ok = await checkPassword(b.password, u?.pass ?? DUMMY_HASH)
     if (!u || !ok) tries.wrong.set(key, (tries.wrong.get(key) ?? 0) + 1)
     must(u && ok, 'That email and password don’t match.', 401)
-    return { token: startSession(db, u.id), me: me(u) }
+    return enter(u.id)
+  })
+  app.post('/api/login/code', { ...strict, ...body({ ticket: str(100), code: str(20) }) }, async q => {
+    const b = q.body as { ticket: string; code: string }, { id, by } = useTicket(db, b.ticket, b.code)
+    if (by === 'backup') log(db, id, 'codeBackup')
+    return { token: startSession(db, id), me: me(db.get('SELECT * FROM users WHERE id=?', id)!) }
   })
   // The answer is the same whether or not the address has an account. `link` is only for trying the app on your own computer, where no email is sent.
   app.post('/api/forgot', { ...strict, ...body({ email: str(200) }) }, async q => {
     const link = askReset(db, (q.body as { email: string }).email)
     mail()
-    return { ok: true, ...(o.showResetLink && !o.mailer ? { link } : {}) }
+    return { ok: true, ...(o.showResetLink && !o.mailer && HERE.includes(q.socket.remoteAddress ?? '') ? { link } : {}) }
   })
   app.post('/api/reset', { ...strict, ...body({ token: str(100), password }) }, async q => {
     const b = q.body as { token: string; password: string }, id = await finishReset(db, b.token, b.password)
-    return { token: startSession(db, id), me: me(db.get('SELECT * FROM users WHERE id=?', id)!) }
+    // The link came by email, which is no reason to skip the second code.
+    return enter(id)
   })
   app.post('/api/logout', async q => { endSession(db, tokenOf(q)); return { ok: true } })
   app.get('/api/me', async q => me(user(q)))
@@ -153,25 +177,45 @@ export async function buildApp(db: Db, o: Options = {}) {
     const u = user(q), b = q.body as { current: string; password: string }
     must(await checkPassword(b.current, u.pass), 'Your current password isn’t right.', 403)
     db.run('UPDATE users SET pass=? WHERE id=?', await hashPassword(b.password), u.id)
-    db.run('DELETE FROM sessions WHERE user_id=?', u.id)
+    for (const t of ['sessions', 'resets', 'tickets']) db.run(`DELETE FROM ${t} WHERE user_id=?`, u.id)
     return { token: startSession(db, u.id) }
+  })
+
+  /* ---------- the second sign-in code, for the team ---------- */
+  const code = str(20)
+  app.post('/api/me/code/start', { ...strict, ...body({ password: str(200), code }, ['password']) }, async q => {
+    const u = user(q, 'admin'), b = q.body as { password: string; code?: string }
+    must(await checkPassword(b.password, u.pass), 'Your password isn’t right.', 403)
+    // Otherwise a stolen password and an open browser would be enough to replace it.
+    if (u.code_key) useCode(db, u.id, b.code ?? '')
+    return newKey(db, u)
+  })
+  app.post('/api/me/code/confirm', { ...strict, ...body({ code }) }, async q => {
+    const u = user(q, 'admin'), codes = confirmKey(db, u.id, (q.body as { code: string }).code)
+    log(db, u.id, 'codeOn')
+    db.run('DELETE FROM sessions WHERE user_id=?', u.id)
+    return { codes, token: startSession(db, u.id), me: me(db.get('SELECT * FROM users WHERE id=?', u.id)!) }
+  })
+  app.post('/api/me/code/backups', { ...strict, ...body({ code }) }, async q => {
+    const u = user(q, 'admin')
+    useCode(db, u.id, (q.body as { code: string }).code)
+    log(db, u.id, 'codeBackups')
+    const codes = db.tx(() => newBackups(db, u.id))
+    return { codes, me: me(u) }
+  })
+  app.post('/api/me/code/off', { ...strict, ...body({ code }) }, async q => {
+    const u = user(q, 'admin')
+    must(!o.requireTeamCode, 'This server needs the second code for everyone in the team.', 409)
+    useCode(db, u.id, (q.body as { code: string }).code)
+    dropCode(db, u.id)
+    log(db, u.id, 'codeOff')
+    return me(db.get('SELECT * FROM users WHERE id=?', u.id)!)
   })
   app.post('/api/me/delete', { ...strict, ...body({ password: str(200) }) }, async q => {
     const u = user(q, 'client', 'cook')
     must(await checkPassword((q.body as { password: string }).password, u.pass), 'Your password isn’t right.', 403)
     must(u.role !== 'client' || !db.get(`SELECT 1 FROM payments WHERE client_id=? AND status IN ('due','failed')`, u.id), 'Pay for your last visit first. You can do that on the Payments page.', 409)
-    db.tx(() => {
-      cancelAll(db, u.id, u.role, payMode)
-      // Past visits belong to the other person too, so the row stays without anything that identifies its owner.
-      db.run(`UPDATE users SET deleted=1, name=?, email=?, pass='', invite=NULL WHERE id=?`, FORMER, `deleted-${u.id}`, u.id)
-      db.run('DELETE FROM sessions WHERE user_id=?', u.id)
-      db.run('DELETE FROM emails WHERE user_id=?', u.id)
-      db.run('DELETE FROM notices WHERE user_id=?', u.id)
-      db.run('DELETE FROM waitlist WHERE email=?', u.email)
-      db.run(`DELETE FROM ${u.role === 'cook' ? 'cooks' : 'clients'} WHERE user_id=?`, u.id)
-      if (u.role === 'client') db.run(`UPDATE bookings SET street=NULL, entry_notes=NULL, zip='', allergens='[]', avoid='' WHERE client_id=?`, u.id)
-      if (u.role === 'client') db.run(`UPDATE reviews SET body='', ask='', reply='' WHERE booking_id IN (SELECT id FROM bookings WHERE client_id=?)`, u.id)
-    })
+    leave(db, u, payMode)
     return { ok: true }
   })
   app.put('/api/me/client', body({ name: str(80, 2), street: str(200), city: str(80, 2), state: oneOf(Object.keys(STATES)), zip: zipCode, entryNotes: str(1000) }), async q => {
@@ -352,47 +396,77 @@ export async function buildApp(db: Db, o: Options = {}) {
 
   /* ---------- the team's page ---------- */
   app.get('/api/admin/cooks', async q => {
-    user(q, 'admin')
-    return db.all(`SELECT id, name, email FROM users WHERE role='cook' AND deleted=0 ORDER BY id DESC`).map(u => ({ ...u, cook: cookProfile(db, u.id) }))
+    team(q)
+    return db.all(`SELECT id, name, email FROM users WHERE role='cook' AND deleted=0 ORDER BY id DESC`).map(u => ({ ...u, cook: cookProfile(db, u.id),
+      // While a cook is stopped, somebody has to talk to the clients who are waiting.
+      waiting: stoppedCook(db, u.id) ? db.all(`SELECT b.id, b.slot, b.hours, c.name, c.email FROM bookings b JOIN users c ON c.id=b.client_id WHERE b.cook_id=? AND b.status='booked' ORDER BY b.slot`, u.id) : [] }))
   })
-  app.get('/api/admin/today', async q => { user(q, 'admin'); return today(db) })
-  app.get('/api/admin/reviews', async q => { user(q, 'admin'); return teamReviews(db) })
+  app.get('/api/admin/today', async q => { team(q); return today(db) })
+  app.get('/api/admin/reviews', async q => { team(q); return teamReviews(db) })
   app.post('/api/admin/reviews/:id', { schema: { params, ...body({ hidden: oneOf(['', ...HIDE_KEYS]) }).schema } }, async q => {
-    user(q, 'admin')
-    decideReview(db, idOf(q), (q.body as { hidden: string }).hidden)
+    decideReview(db, team(q).id, idOf(q), (q.body as { hidden: string }).hidden)
     mail()
     return teamReviews(db)
   })
   app.patch('/api/admin/cooks/:id', { schema: { params, ...body({ certVerified: { type: 'boolean' }, interviewPassed: { type: 'boolean' }, suspended: { type: 'boolean' },
     check: oneOf(['none', 'ordered', 'clear', 'review', 'notice_sent', 'rejected']) }, []).schema } }, async q => {
-    user(q, 'admin')
-    const id = idOf(q), b = q.body as { certVerified?: boolean; interviewPassed?: boolean; suspended?: boolean; check?: string }
+    const by = team(q).id, id = idOf(q), b = q.body as { certVerified?: boolean; interviewPassed?: boolean; suspended?: boolean; check?: string }
     const c = db.get('SELECT * FROM cooks WHERE user_id=?', id)
     must(c, 'We couldn’t find that cook.', 404)
-    if (b.certVerified !== undefined) { must(!b.certVerified || c.cert_number, 'The cook hasn’t added a certificate yet.', 409); db.run('UPDATE cooks SET cert_verified=? WHERE user_id=?', Number(b.certVerified), id) }
-    if (b.interviewPassed !== undefined) db.run('UPDATE cooks SET interview_passed=? WHERE user_id=?', Number(b.interviewPassed), id)
-    if (b.suspended !== undefined) db.run('UPDATE cooks SET suspended=? WHERE user_id=?', Number(b.suspended), id)
-    if (b.check !== undefined) {
-      must(b.check === 'none' || c.consent_at, 'The cook has to give written consent before a check is ordered.', 409)
-      must(b.check !== 'rejected' || c.check_status === 'notice_sent', 'Send the report, the summary of rights and the first notice before rejecting a cook.', 409)
-      db.run('UPDATE cooks SET check_status=?, check_date=? WHERE user_id=?', b.check, b.check === 'clear' ? new Date().toISOString().slice(0, 10) : null, id)
-    }
+    const note = (action: 'cert' | 'interview' | 'pause' | 'check', was: unknown, now: boolean | string) => { if (was !== (typeof now === 'string' ? now : Number(now))) log(db, by, action, { user: id, detail: typeof now === 'string' ? now : String(Number(now)) }) }
+    db.tx(() => {
+      if (b.certVerified !== undefined) { must(!b.certVerified || c.cert_number, 'The cook hasn’t added a certificate yet.', 409); db.run('UPDATE cooks SET cert_verified=? WHERE user_id=?', Number(b.certVerified), id); note('cert', c.cert_verified, b.certVerified) }
+      if (b.interviewPassed !== undefined) { db.run('UPDATE cooks SET interview_passed=? WHERE user_id=?', Number(b.interviewPassed), id); note('interview', c.interview_passed, b.interviewPassed) }
+      if (b.suspended !== undefined) { db.run('UPDATE cooks SET suspended=? WHERE user_id=?', Number(b.suspended), id); note('pause', c.suspended, b.suspended) }
+      if (b.check !== undefined) {
+        must(b.check === 'none' || c.consent_at, 'The cook has to give written consent before a check is ordered.', 409)
+        must(b.check !== 'rejected' || c.check_status === 'notice_sent', 'Send the report, the summary of rights and the first notice before rejecting a cook.', 409)
+        db.run('UPDATE cooks SET check_status=?, check_date=? WHERE user_id=?', b.check, b.check === 'clear' ? new Date().toISOString().slice(0, 10) : null, id)
+        note('check', c.check_status, b.check)
+      }
+    })
     return { id, cook: cookProfile(db, id) }
   })
-  app.get('/api/admin/numbers', async q => { user(q, 'admin'); return teamNumbers(db) })
+  app.get('/api/admin/numbers', async q => { team(q); return teamNumbers(db) })
   app.get('/api/me/invite', async q => inviteOf(db, user(q, 'client', 'cook').id))
   app.get('/api/invites/:code', { ...strict, schema: { params: { type: 'object', properties: { code: str(40) } } } }, async q => ({ name: inviterName(db, (q.params as { code: string }).code) }))
   app.get('/api/me/earnings', async q => earnings(db, user(q, 'cook').id, payMode))
   app.get('/api/me/earnings/lines', async q => earningLines(db, user(q, 'cook').id))
   app.get('/api/admin/reports', async q => {
-    user(q, 'admin')
+    team(q)
     return db.all('SELECT r.id, r.booking_id bookingId, r.talk_id talkId, r.body, r.at, r.resolved, u.name, u.role, u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.resolved, r.id DESC LIMIT 200')
       .map(r => ({ ...r, resolved: !!r.resolved }))
   })
-  app.post('/api/admin/reports/:id/resolve', { schema: { params } }, async q => { user(q, 'admin'); db.run('UPDATE reports SET resolved=1 WHERE id=?', idOf(q)); return { ok: true } })
+  app.post('/api/admin/reports/:id/resolve', { schema: { params } }, async q => {
+    const by = team(q).id, r = db.get('SELECT * FROM reports WHERE id=?', idOf(q))
+    must(r, 'We couldn’t find that report.', 404)
+    if (db.run('UPDATE reports SET resolved=1 WHERE id=? AND resolved=0', r.id).changes) log(db, by, 'report', { user: r.user_id, ...(r.booking_id ? { booking: r.booking_id } : {}) })
+    return { ok: true }
+  })
 
-  app.get('/api/admin/waitlist', async q => { user(q, 'admin'); return db.all('SELECT id, email, city, state, at FROM waitlist ORDER BY state, city COLLATE NOCASE, id') })
-  app.post('/api/admin/waitlist/:id/remove', { schema: { params } }, async q => { user(q, 'admin'); db.run('DELETE FROM waitlist WHERE id=?', idOf(q)); return { ok: true } })
+  app.get('/api/admin/waitlist', async q => { team(q); return db.all('SELECT id, email, city, state, at FROM waitlist ORDER BY state, city COLLATE NOCASE, id') })
+  app.post('/api/admin/waitlist/:id/remove', { schema: { params } }, async q => {
+    const by = team(q).id, w = db.get('SELECT state FROM waitlist WHERE id=?', idOf(q))
+    if (w) { db.run('DELETE FROM waitlist WHERE id=?', idOf(q)); log(db, by, 'waitlist', { detail: w.state }) }
+    return { ok: true }
+  })
+  const find = query({ find: str(100) })
+  app.get('/api/admin/payments', find, async q => { team(q); return teamPayments(db, (q.query as { find?: string }).find) })
+  const reason = oneOf(REFUND_KEYS), whole = int(0, 10_000_000)
+  app.post('/api/admin/payments/:id/refund', { schema: { params, ...body({ what: oneOf(['visit', 'late', 'tip']), cents: whole, left: whole, payer: oneOf(['cook', 'us']), reason }).schema } }, async q => {
+    const u = team(q), b = q.body as Refund
+    must(payMode === 'practice', 'Payment isn’t set up yet.', 409)
+    giveBack(db, u.id, idOf(q), b)
+    await chargeDue(db, practice)
+    mail()
+    return teamPayments(db, String(idOf(q)))
+  })
+  app.post('/api/admin/payments/:id/waive', { schema: { params, ...body({ reason }).schema } }, async q => {
+    waiveFee(db, team(q).id, idOf(q), (q.body as { reason: string }).reason)
+    mail()
+    return teamPayments(db, String(idOf(q)))
+  })
+  app.get('/api/admin/history', query({ before: { type: 'integer' } }), async q => { team(q); return history(db, (q.query as { before?: number }).before) })
 
   /* ---------- the website ---------- */
   const home = o.publicUrl?.replace(/\/$/, '')

@@ -5,13 +5,15 @@ import type { Db } from './db.ts'
 import { must } from './errors.ts'
 import { PUBLIC_URL } from './email.ts'
 
-const MINUTES = 60
+const MINUTES = 60, MOST_PER_HOUR = 5
 const hash = (t: string) => createHash('sha256').update(t).digest('hex')
 
 /** Writes the email with a link that works once, for an hour. Returns the link's path, or null when nobody has this address. */
 export function askReset(db: Db, email: string): string | null {
   const u = db.get('SELECT id FROM users WHERE email=? AND deleted=0', email.trim())
   if (!u) return null
+  // Nobody can fill someone else's inbox with these.
+  if (db.get(`SELECT count(*) n FROM emails WHERE user_id=? AND subject LIKE 'Choose a new %' AND at>datetime('now','-1 hour')`, u.id)!.n >= MOST_PER_HOUR) return null
   const token = randomBytes(32).toString('base64url'), path = `/reset?token=${token}`
   db.run('DELETE FROM resets WHERE user_id=? OR expires_at<?', u.id, Date.now())
   db.run('INSERT INTO resets(token_hash,user_id,expires_at) VALUES(?,?,?)', hash(token), u.id, Date.now() + MINUTES * 60_000)
