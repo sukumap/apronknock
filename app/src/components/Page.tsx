@@ -8,7 +8,7 @@ import type { ComponentRef, ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useSession } from '../lib/session'
-import { AUBERGINE, useTheme, useWide } from '../lib/theme'
+import { look, useTheme, useWide } from '../lib/theme'
 import { T, Waiting } from './ui'
 
 const LINKS: Record<AnyRole | 'guest', { href: Href; label: string }[]> = {
@@ -26,8 +26,8 @@ function Nav({ bottom }: { bottom?: boolean }) {
         const here = path === l.href || path.startsWith(`${String(l.href)}/`)
         return (
           <Link key={l.label} href={l.href} asChild>
-            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? c.saffron : 'transparent' }])}>
-              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={bottom ? c.ink : '#fff'} numberOfLines={1}>{l.label}</T>
+            <Pressable role="link" aria-current={here ? 'page' : undefined} style={StyleSheet.flatten([bottom ? s.tab : s.link, { borderColor: here ? (bottom ? c.act : look.bar.on) : 'transparent' }])}>
+              <T bold maxFontSizeMultiplier={bottom ? 1.3 : undefined} size={bottom ? 'small' : 'body'} color={bottom ? c.ink : look.bar.ink} numberOfLines={1}>{l.label}</T>
             </Pressable>
           </Link>
         )
@@ -75,9 +75,9 @@ export function Page({ title, children, full, foot, narrow, bare, role }: Props)
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {Platform.OS === 'web' ? <Head><title>{`${title} | ${APP_NAME}`}</title></Head> : null}
       {Platform.OS === 'web' ? <Skip go={go} /> : null}
-      <View role="banner" style={{ backgroundColor: AUBERGINE, paddingTop: edge.top }}>
+      <View role="banner" style={{ backgroundColor: look.bar.bg, paddingTop: edge.top, borderBottomWidth: look.bar.edge === look.bar.bg ? 0 : 1, borderColor: look.bar.edge }}>
         <View style={s.bar}>
-          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color="#fff" style={{ fontSize: 18 }}>{APP_NAME}</T></Pressable></Link>
+          <Link href="/" asChild><Pressable role="link" aria-label={`${APP_NAME}, home`} style={{ minHeight: 44, justifyContent: 'center' }}><T bold color={look.bar.ink} style={{ fontSize: 21, lineHeight: 26, fontFamily: look.fonts.head }}>{APP_NAME}</T></Pressable></Link>
           {wide ? <Nav /> : null}
         </View>
       </View>

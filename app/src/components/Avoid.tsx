@@ -2,7 +2,7 @@ import { AVOID_NOTE, planWarnings } from '@cook/shared'
 import type { Booking } from '@cook/shared'
 import { useState } from 'react'
 import { Modal, ScrollView, View } from 'react-native'
-import { useTheme } from '../lib/theme'
+import { round, useTheme } from '../lib/theme'
 import { Button, Panel, Row, Stack, T } from './ui'
 
 /** Asks before going on with something the client may have to avoid. `check` runs the step at once when there is nothing to warn about. */
@@ -12,7 +12,7 @@ export function useAvoidCheck(whose: string) {
   const box = ask ? (
     <Modal transparent visible onRequestClose={() => setAsk(null)}>
       <View style={{ flex: 1, justifyContent: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.55)' }}>
-        <View role="alertdialog" aria-label="Allergy warning" style={{ width: '100%', maxWidth: 480, maxHeight: '100%', alignSelf: 'center', backgroundColor: c.card, borderRadius: 16, overflow: 'hidden' }}>
+        <View role="alertdialog" aria-label="Allergy warning" style={{ width: '100%', maxWidth: 480, maxHeight: '100%', alignSelf: 'center', backgroundColor: c.card, borderRadius: round(16), overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ padding: 20 }}><Stack>
             <T size="heading">Check this first</T>
             <T bold>{whose}</T>

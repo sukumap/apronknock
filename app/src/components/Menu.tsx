@@ -1,7 +1,7 @@
 import type { MenuDish } from '@cook/shared'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { useTheme, useWide } from '../lib/theme'
+import { round, useTheme, useWide } from '../lib/theme'
 import { DishPhoto } from './DishPhoto'
 import { Button, Choices, Row, Stack, T } from './ui'
 
@@ -39,7 +39,7 @@ export function Menu({ dishes, verb, onPress, picked, disabled, warn, own }: Pro
           return (
             <View key={d.key} role="listitem" style={{ width: three ? '33.333%' : '50%', paddingHorizontal: 6 }}>
               <Pressable role={picked ? 'checkbox' : 'button'} aria-label={`${verb} ${d.name}${risk ? `. ${risk}` : ''}`} {...(picked ? { 'aria-checked': !!on } : {})} aria-disabled={!!off} disabled={!!off} onPress={() => onPress(d)}
-                style={({ pressed }) => ({ flex: 1, borderWidth: 2.5, borderRadius: 14, overflow: 'hidden', borderColor: on ? c.act : c.line, backgroundColor: on ? c.field : c.card, opacity: off ? 0.5 : pressed ? 0.8 : 1 })}>
+                style={({ pressed }) => ({ flex: 1, borderWidth: 2.5, borderRadius: round(14), overflow: 'hidden', borderColor: on ? c.act : c.line, backgroundColor: on ? c.field : c.card, opacity: off ? 0.5 : pressed ? 0.8 : 1 })}>
                 <DishPhoto square photo={d.photo} name="" />
                 {on ? <View aria-hidden style={{ position: 'absolute', top: 8, right: 8, backgroundColor: c.act, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}><T bold size="small" color={c.onAct}>Picked</T></View> : null}
                 <View style={{ padding: 10, gap: 2 }}><T bold>{d.name}</T><T soft size="small" numberOfLines={3}>{d.ingredients.join(', ')}</T>{risk ? <T bold bad size="small">{risk}</T> : null}</View>

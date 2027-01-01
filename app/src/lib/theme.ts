@@ -1,14 +1,16 @@
-import { useColorScheme, useWindowDimensions } from 'react-native'
+import { Platform, useColorScheme, useWindowDimensions } from 'react-native'
+import { LOOKS } from './looks'
+import type { Look, LookName } from './looks'
 
-const light = {
-  bg: '#ffffff', ink: '#2a0f28', soft: '#6b5169', line: '#dccfda', field: '#f6eef5', card: '#ffffff',
-  act: '#451741', onAct: '#ffffff', saffron: '#ffc531', onSaffron: '#2a0f28', bad: '#b52a17', star: '#c97a00', mine: '#451741',
-}
-const dark: typeof light = {
-  bg: '#1c0b1b', ink: '#f8eef6', soft: '#c9afc6', line: '#533050', field: '#2d142b', card: '#261024',
-  act: '#ffc531', onAct: '#2a0f28', saffron: '#ffc531', onSaffron: '#2a0f28', bad: '#ff8a75', star: '#ffc531', mine: '#6b2f65',
-}
-export const AUBERGINE = '#451741'
-export const useTheme = () => (useColorScheme() === 'dark' ? dark : light)
+/** The look everyone gets. To change it for good, put another name from looks.ts here. */
+const LOOK: LookName = 'aubergine'
+/** For comparing looks on the website only: localStorage.setItem('look', 'market'), then load the page again. */
+const tried = () => { try { return Platform.OS === 'web' && typeof localStorage !== 'undefined' ? localStorage.getItem('look') : null } catch { return null } }
+const wanted = tried()
+export const look: Look = LOOKS[wanted && wanted in LOOKS ? (wanted as LookName) : LOOK]
+
+export const useTheme = () => (useColorScheme() === 'dark' ? look.dark ?? look.light : look.light)
 export const useWide = (at = 820) => useWindowDimensions().width >= at
-export const font = { body: 'Figtree_400Regular', medium: 'Figtree_600SemiBold', head: 'Gabarito_700Bold' }
+export const font = look.fonts
+/** A corner size, written for the first look and scaled to the one in use. */
+export const round = (size: number) => Math.round((size * look.round) / 14)

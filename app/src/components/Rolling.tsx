@@ -1,8 +1,9 @@
 import { useFocusEffect } from 'expo-router'
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, View } from 'react-native'
 import type { ImageSourcePropType, StyleProp, ViewStyle } from 'react-native'
-import { AUBERGINE } from '../lib/theme'
+import { look } from '../lib/theme'
 import { T } from './ui'
 
 export interface Picture { photo: ImageSourcePropType; alt: string; caption: string }
@@ -20,8 +21,8 @@ function useStill() {
 }
 
 /** Pictures that roll by themselves. They wait while someone points at them, and stay put for people who asked for less movement. */
-export function Rolling({ pictures, style }: { pictures: readonly Picture[]; style?: StyleProp<ViewStyle> }) {
-  const still = useStill(), [width, setWidth] = useState(0), [at, setAt] = useState({ now: 0, was: 0, way: 1 })
+export function Rolling({ pictures, first = 0, over, style }: { pictures: readonly Picture[]; /** Which picture is there first. */ first?: number; /** Lies over the pictures, under the buttons. */ over?: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const still = useStill(), [width, setWidth] = useState(0), [at, setAt] = useState({ now: first, was: first, way: 1 })
   const [wanted, setWanted] = useState<boolean | null>(null), [held, setHeld] = useState(false), [front, setFront] = useState(true)
   const move = useRef(new Animated.Value(1)).current, playing = wanted ?? !still
   const go = useCallback((way: 1 | -1) => setAt(a => ({ was: a.now, now: (a.now + way + pictures.length) % pictures.length, way })), [pictures.length])
@@ -49,6 +50,7 @@ export function Rolling({ pictures, style }: { pictures: readonly Picture[]; sty
           </Animated.View>
         )
       })}
+      {over ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{over}</View> : null}
       <View style={s.bar}>
         <View style={s.caption}><T bold size="small" color="#fff">{pictures[at.now]!.caption}</T></View>
         <View style={s.controls}>
@@ -70,8 +72,8 @@ function Control({ label, onPress, onHold, children }: { label: string; onPress(
 }
 const s = StyleSheet.create({
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 },
-  caption: { backgroundColor: AUBERGINE, paddingHorizontal: 16, paddingVertical: 12, flexShrink: 1, borderTopRightRadius: 12 },
-  controls: { flexDirection: 'row', backgroundColor: AUBERGINE, borderTopLeftRadius: 12 },
+  caption: { backgroundColor: look.bar.ink === '#ffffff' ? look.bar.bg : 'rgba(0,0,0,0.62)', paddingHorizontal: 16, paddingVertical: 12, flexShrink: 1, borderTopRightRadius: 12 },
+  controls: { flexDirection: 'row', backgroundColor: look.bar.ink === '#ffffff' ? look.bar.bg : 'rgba(0,0,0,0.62)', borderTopLeftRadius: 12 },
   control: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
   arrow: { width: 11, height: 11, borderTopWidth: 2.5, borderRightWidth: 2.5, borderColor: '#fff' },
   stick: { width: 4, height: 14, borderRadius: 1, backgroundColor: '#fff' },
